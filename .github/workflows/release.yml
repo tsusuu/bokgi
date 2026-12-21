@@ -1,19 +1,14 @@
-# v1.2.3 태그를 올리면 윈도우·맥 설치 파일을 만들어 켜 보고, 둘 다 되면 새 버전으로 올린다
+# v1.2.3 태그를 올리면 맥에서 설치 파일을 모두 만들고, 맥과 윈도우에서 켜 본 뒤 둘 다 되면 새 버전으로 올린다
+# (윈도우 러너는 영어라 설치 파일의 한글 이름이 깨져서 맥에서 만든다)
 name: release
 on: { push: { tags: ['v*'] } }
 permissions: { contents: write }
 env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+defaults: { run: { shell: bash, working-directory: desktop } }
 jobs:
-  draft:
-    runs-on: ubuntu-latest
-    steps:
-      - run: gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "배그 복기 ${GITHUB_REF_NAME#v}" --notes "윈도우는 .exe, 맥(M1 이후)은 .dmg"
   build:
-    needs: draft
-    strategy: { matrix: { include: [{ os: windows-latest, exe: dist/win-unpacked/bokgi.exe }, { os: macos-latest, exe: dist/mac-arm64/Bokgi.app/Contents/MacOS/Bokgi }] } }
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
     timeout-minutes: 20
-    defaults: { run: { shell: bash, working-directory: desktop } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,14 +16,39 @@ jobs:
       - run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
       - run: npm ci
       - run: npm test
-      - run: npm run dist
-      - run: npm run smoke -- "${{ matrix.exe }}"
+      - run: npm run dist -- --mac --win
+      - run: npm run smoke -- dist/mac-arm64/Bokgi.app/Contents/MacOS/Bokgi
+      - run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "배그 복기 ${GITHUB_REF_NAME#v}" --notes "윈도우는 .exe, 맥(M1 이후)은 .dmg"
+          gh release upload "$GITHUB_REF_NAME" dist/bokgi-*.* dist/latest*.yml --clobber
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: gh release download "$GITHUB_REF_NAME" --pattern '*.exe' --dir dist
+      - name: 설치하고 바로가기·파일 연결 확인
+        shell: pwsh
+        run: |
+          Start-Process (Get-Item dist/*.exe) -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter bokgi.exe | Select-Object -First 1
+          if (-not $exe) { throw '설치되지 않음' }
+          "EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+          $name = -join [char[]](0xBC30, 0xADF8, 0x20, 0xBCF5, 0xAE30)
+          if (-not (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/$name.lnk")) { throw 'no shortcut' }
+          $class = (Get-ItemProperty 'HKCU:/Software/Classes/.bokgi').'(default)'
+          $open = (Get-ItemProperty "HKCU:/Software/Classes/$class/shell/open/command").'(default)'
+          if ($open -notlike '*bokgi.exe*%1*') { throw "association: $open" }
+      - run: npm run smoke -- "$EXE"
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'smoke-${{ runner.os }}', path: desktop/smoke-*.png, retention-days: 3 }
-      - run: gh release upload "$GITHUB_REF_NAME" dist/bokgi-*.* dist/latest*.yml --clobber
+        with: { name: smoke-windows, path: desktop/smoke-*.png, retention-days: 3 }
   publish:
-    needs: build
+    needs: windows
     runs-on: ubuntu-latest
     steps:
-      - run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+      - working-directory: .
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
