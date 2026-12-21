@@ -217,57 +217,97 @@ async function open(id, at, whose, share) {
 // 점수 기준표: 내 점수에서 등수×킬×어시스트마다 예상 등락(그래프)과, 단계별 실제 평균(단계별 비교)
 const signed = (v) => (v == null ? '-' : v > 0 ? `+${v}` : `${v}`), tone = (v) => (v == null ? 'dim' : v > 0 ? 'good' : 'foe');
 const upTo = (n, top, unit) => `${n}${unit}${n === top ? '+' : ''}`;
-// 3D 예상도: 바닥은 등수×킬, 높이와 색은 예상 등락. 어시스트와 시작 점수를 바꾸면 곡면이 움직인다
+// 3D 예상도: 바닥은 등수×킬, 높이와 색은 예상 등락. 어시스트와 시작 점수를 바꾸면 지형이 움직인다. WebGL로 그린 뒤 글자를 얹는다
+let relief = null;
+function reliefOf() { // 그래픽 자원은 하나만 만들어 돌려 쓴다. 그래픽 카드가 자원을 잃으면 다음에 새로 만든다
+  if (relief) return relief;
+  const el = h('canvas'), gl = el.getContext('webgl2', { alpha: true, antialias: true, preserveDrawingBuffer: true }); if (!gl) return null;
+  const VS = `#version 300 es
+    in vec3 p; in vec3 n; in vec2 e; uniform vec4 rot; uniform vec4 fit; uniform vec3 size; out vec3 N; out vec3 P; out vec2 E;
+    vec3 turn(vec3 q) { float x = q.x * rot.x - q.z * rot.y, w = q.x * rot.y + q.z * rot.x; return vec3(x, q.y * rot.z - w * rot.w, q.y * rot.w + w * rot.z); }
+    void main() { vec3 q = turn(vec3(p.x, p.y / size.z * size.y, p.z)); float w = 1. - q.z / size.x; N = turn(n); P = p; E = e; gl_Position = vec4((q.xy - fit.xy * w) * fit.zw, -q.z / 5. * w, w); }`;
+  const FS = `#version 300 es
+    precision highp float; in vec3 N; in vec3 P; in vec2 E; out vec4 o;
+    vec3 ramp(float v) { float t = clamp(abs(v) / 48., 0., 1.); vec3 mid = vec3(.93, .91, .84); return v > 0. ? mix(mix(mid, vec3(.36, .86, .62), smoothstep(0., .5, t)), vec3(.0, .78, .56), smoothstep(.4, 1., t)) : mix(mix(mid, vec3(1., .56, .40), smoothstep(0., .5, t)), vec3(.93, .17, .22), smoothstep(.4, 1., t)); }
+    float rule(float x) { float w = fwidth(x); return (1. - smoothstep(w * .5, w * 1.5, abs(fract(x + .5) - .5))) * clamp(.35 / w, 0., 1.); }
+    void main() {
+      vec3 n = normalize(N), l = normalize(vec3(-.45, .75, .55)), c = ramp(E.x); float d = max(dot(n, l), 0.), s = pow(max(dot(n, normalize(l + vec3(0., 0., 1.))), 0.), 40.);
+      if (E.y < .5) { float r = (P.z / 3. + .5) * 15., k = (P.x / 2.1 + .5) * 8.; c = c * (.50 + .62 * d) + s * .16; c = mix(c, c * .62, max(rule(r), rule(k)) * .6); }
+      else { float t = clamp((P.y - E.x) / -60., 0., 1.); c = mix(c * .62, vec3(.12, .19, .21), smoothstep(0., .75, t)) * (.72 + .5 * d); c = mix(c, vec3(.75), rule(P.y / 20.) * .13); }
+      o = vec4(c, 1.);
+    }`;
+  const make = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  const prog = gl.createProgram(); gl.attachShader(prog, make(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, make(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog); gl.enable(gl.DEPTH_TEST);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+  [['p', 3, 0], ['n', 3, 12], ['e', 2, 24]].forEach(([name, n, at]) => { const i = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 32, at); });
+  const uni = (name) => gl.getUniformLocation(prog, name), [rot, fit, size] = ['rot', 'fit', 'size'].map(uni); let count = 0;
+  el.addEventListener('webglcontextlost', () => { relief = null; });
+  return relief = { el,
+    load(points, index) { gl.bufferData(gl.ARRAY_BUFFER, points, gl.DYNAMIC_DRAW); if (index) { gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW); count = index.length; } },
+    draw(w, t, r, f, s) { if (el.width !== w || el.height !== t) { el.width = w; el.height = t; } gl.viewport(0, 0, w, t); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.uniform4f(rot, ...r); gl.uniform4f(fit, ...f); gl.uniform3f(size, ...s); gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0); } };
+}
 function surface({ value, top, picked, pick, show }) {
-  const W = 860, H = 540, D = 2, R = 30, N = 16, K = TOP.kills, el = h('canvas.cube', { width: W * D, height: H * D, tabindex: 0, role: 'img' }), g = el.getContext('2d');
-  const spot = (r, k, v) => [(k / K - 0.5) * 2.1, v / top * 0.8, ((r - 1) / 15 - 0.5) * 3];
-  let yaw = -0.75, pitch = 0.42, zoom = 1, mid = [0, 0], cells = [], over = null, from = null;
-  const flat = ([x, y, z]) => { const c = Math.cos(yaw), s = Math.sin(yaw), w = x * s + z * c; return [W / 2 + (x * c - z * s - mid[0]) * zoom, H / 2 - (y * Math.cos(pitch) - w * Math.sin(pitch) - mid[1]) * zoom]; };
-  const at = (...q) => flat(spot(...q)), deep = (r, k) => { const [x, , z] = spot(r, k, 0); return x * Math.sin(yaw) + z * Math.cos(yaw); };
-  const STOPS = [[-1, [255, 104, 72]], [-0.3, [140, 78, 72]], [0, [72, 90, 96]], [0.3, [66, 128, 108]], [1, [150, 245, 178]]];
-  const color = (v) => { const t = Math.max(-1, Math.min(1, v / 45)), i = Math.max(1, STOPS.findIndex(([s]) => t <= s)), [a, p] = STOPS[i - 1], [b, q] = STOPS[i]; return `rgb(${p.map((x, n) => Math.round(x + (q[n] - x) * (t - a) / (b - a))).join(' ')})`; };
-  const line = (p, q) => { g.beginPath(); g.moveTo(...p); g.lineTo(...q); g.stroke(); };
-  // 오름과 떨어짐 사이는 값이 건너뛴다. 걸친 칸은 0에서 나눠 두 조각과 그 사이 벽으로 그린다
-  function mesh(a) {
-    const out = [], z = Array.from({ length: R + 1 }, (_, i) => Array.from({ length: N + 1 }, (__, j) => { const r = 1 + i * 15 / R, k = j * K / N, v = value(r, k, a); return [r, k, v - JUMP * Math.sign(v)]; }));
-    const add = (pts, wall) => { const n = pts.length, r = pts.reduce((s, p) => s + p[0], 0) / n, k = pts.reduce((s, p) => s + p[1], 0) / n; out.push({ pts, wall, r, k, v: pts.reduce((s, p) => s + p[2], 0) / n }); };
-    for (let i = 0; i < R; i++) for (let j = 0; j < N; j++) {
-      const c = [z[i][j], z[i + 1][j], z[i + 1][j + 1], z[i][j + 1]], up = [], down = [], cut = [];
-      c.forEach((p, n) => {
-        const q = c[(n + 1) % 4]; (p[2] >= 0 ? up : down).push([p[0], p[1], p[2] + (p[2] >= 0 ? JUMP : -JUMP)]);
-        if (p[2] >= 0 !== q[2] >= 0) { const t = p[2] / (p[2] - q[2]), m = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; up.push([...m, JUMP]); down.push([...m, -JUMP]); cut.push(m); }
-      });
-      if (up.length > 2) add(up); if (down.length > 2) add(down);
-      if (cut.length === 2) for (let v = -JUMP; v < JUMP; v += 5) add([[...cut[0], v], [...cut[1], v], [...cut[1], v + 5], [...cut[0], v + 5]], true);
+  const W = 860, H = 520, D = 2, NR = 240, NK = 96, K = TOP.kills, TALL = 0.72, EYE = 7, el = h('canvas.cube', { width: W * D, height: H * D, tabindex: 0, role: 'img' }), g = el.getContext('2d'), gpu = reliefOf();
+  let yaw = -1, pitch = 0.46, zoom = 1, mid = [0, 0], over = null, from = null, now = null, goal = null, frame = 0;
+  // shortcut: 오름·떨어짐 경계의 건너뜀(±15)은 좁은 비탈로 이어 그린다. 경계에서 1점 안쪽 칸은 높이가 실제 추정보다 낮게 보이고, 글자는 항상 추정값이다
+  const drawn = (r, k) => { const v = value(r, k, picked()[2]), z = v - JUMP * Math.sign(v); return z + JUMP * Math.tanh(z / 0.8); };
+  const spot = (r, k, v) => [(k / K - 0.5) * 2.1, v / top * TALL, ((r - 1) / 15 - 0.5) * 3];
+  const view = ([x, y, z]) => { const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(pitch), b = Math.sin(pitch), w = x * s + z * c, d = y * b + w * a, f = 1 / (1 - d / EYE); return [(x * c - z * s) * f, (y * a - w * b) * f, d]; };
+  const flat = (p) => { const [x, y, d] = view(p); return [W / 2 + (x - mid[0]) * zoom, H / 2 - (y - mid[1]) * zoom, d]; }, at = (...q) => flat(spot(...q));
+  const id = (i, j) => i * (NK + 1) + j, rim = [...Array(NR).keys()].map((i) => [i, 0]).concat([...Array(NK).keys()].map((j) => [NR, j]), [...Array(NR).keys()].map((i) => [NR - i, NK]), [...Array(NK).keys()].map((j) => [0, NK - j]));
+  const total = (NR + 1) * (NK + 1), index = () => {
+    const out = []; for (let i = 0; i < NR; i++) for (let j = 0; j < NK; j++) out.push(id(i, j), id(i + 1, j), id(i, j + 1), id(i, j + 1), id(i + 1, j), id(i + 1, j + 1));
+    for (let n = 0; n < rim.length; n++) { const a = total + n * 4; out.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); } return new Uint32Array(out);
+  };
+  const heights = () => { const out = new Float32Array(total); for (let i = 0; i <= NR; i++) for (let j = 0; j <= NK; j++) out[id(i, j)] = drawn(1 + i * 15 / NR, j * K / NK); return out; };
+  function points() { // 윗면과, 바닥까지 내려오는 옆면. 한 점은 위치 3, 법선 3, 등락, 옆면인지
+    const out = new Float32Array((total + rim.length * 4) * 8), up = TALL / top, dx = 2.1 / NK, dz = 3 / NR, x = (j) => (j / NK - 0.5) * 2.1, z = (i) => (i / NR - 0.5) * 3;
+    for (let i = 0; i <= NR; i++) for (let j = 0; j <= NK; j++) {
+      const a = Math.max(0, j - 1), b = Math.min(NK, j + 1), c = Math.max(0, i - 1), d = Math.min(NR, i + 1), v = now[id(i, j)];
+      out.set([x(j), v, z(i), -(now[id(i, b)] - now[id(i, a)]) * up / ((b - a) * dx), 1, -(now[id(d, j)] - now[id(c, j)]) * up / ((d - c) * dz), v, 0], id(i, j) * 8);
     }
+    rim.forEach(([i, j], n) => { const [p, q] = rim[(n + 1) % rim.length], side = i === p ? [0, 0, i ? 1 : -1] : [j ? 1 : -1, 0, 0]; [[i, j, 1], [i, j, 0], [p, q, 1], [p, q, 0]].forEach(([a, b, high], m) => { const v = now[id(a, b)]; out.set([x(b), high ? v : -top, z(a), ...side, v, 1], (total + n * 4 + m) * 8); }); });
     return out;
   }
   function paint() {
-    g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H); g.lineJoin = 'round'; zoom = 1; mid = [0, 0];
-    const big = Math.min(2, Math.max(1, W / (el.clientWidth || W))), box = [-1.35, 1.35].flatMap((x) => [-0.85, 0.85].flatMap((y) => [-1.8, 1.8].map((z) => flat([x, y, z])))), xs = box.map((p) => p[0] - W / 2), ys = box.map((p) => H / 2 - p[1]), [l, r, d, t] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    [zoom, mid] = [Math.min((W - 60 * big) / (r - l), (H - 30 * big) / (t - d)), [(l + r) / 2, (d + t) / 2]]; // 어느 쪽으로 돌려도 축 이름까지 들어오게
-    const nr = Math.cos(yaw) > 0 ? 16 : 1, nk = Math.sin(yaw) > 0 ? K : 0, fr = 17 - nr, fk = K - nk, me = picked(), marks = [...Array(Math.floor(top / 20) * 2 + 1).keys()].map((i) => (i - Math.floor(top / 20)) * 20), ranks = [1, 4, 8, 12, 16];
-    // 바닥과 뒤쪽 두 벽의 눈금선
-    g.lineWidth = 1; g.strokeStyle = C.line; g.setLineDash([2, 4]);
-    for (const x of ranks) { line(at(x, 0, -top), at(x, K, -top)); line(at(x, fk, -top), at(x, fk, top)); }
-    for (let k = 0; k <= K; k++) { line(at(1, k, -top), at(16, k, -top)); line(at(fr, k, -top), at(fr, k, top)); }
-    for (const v of marks) { g.setLineDash(v ? [2, 4] : []); line(at(1, fk, v), at(16, fk, v)); line(at(fr, 0, v), at(fr, K, v)); }
-    g.setLineDash([]); g.strokeStyle = C.dim; line(at(1, nk, -top), at(16, nk, -top)); line(at(nr, 0, -top), at(nr, K, -top));
-    cells = mesh(me[2]).map((c) => ({ ...c, d: deep(c.r, c.k), xy: c.pts.map((p) => at(...p)) })).sort((p, q) => p.d - q.d);
-    for (const c of cells) { g.beginPath(); c.xy.forEach((p) => g.lineTo(...p)); g.closePath(); g.fillStyle = color(c.v); g.fill(); g.lineWidth = 0.7; g.strokeStyle = c.wall ? g.fillStyle : 'rgb(15 24 27 / .75)'; g.stroke(); }
-    g.font = `${13 * big}px 'Pretendard Variable', sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const sk = nk ? 1 : -1, sr = nr > 1 ? 1 : -1, word = (q, dx, dy, dz, s, name) => { const [x, y, z] = spot(...q), p = flat([x + dx * big, y + dy * big, z + dz * big]); g.fillStyle = name ? C.ink : C.dim; g.fillText(s, ...p); };
-    for (const x of ranks) word([x, nk, -top], sk * 0.16, 0, 0, `${x}등`); word([8.5, nk, -top], sk * 0.42, 0, 0, '등수', 1);
-    for (let k = 0; k <= K; k++) word([nr, k, -top], 0, 0, sr * 0.16, upTo(k, K, '')); word([nr, K / 2, -top], 0, 0, sr * 0.4, '킬', 1);
-    const left = at(nr, fk, 0)[0] < at(fr, nk, 0)[0] ? [nr, fk, 0, sr * 0.14] : [fr, nk, sk * 0.14, 0]; // 등락 눈금은 왼쪽 모서리
-    for (const v of marks) if (v > -top) word([left[0], left[1], v], left[2], 0, left[3], signed(v)); word([left[0], left[1], top], left[2], 0.17, left[3], '등락', 1);
-    const dot = ([r, k], c) => { const v = value(r, k, me[2]), p = at(r, k, v); g.lineWidth = 1.5; g.strokeStyle = c; g.setLineDash([4, 4]); line(p, at(r, k, -top)); g.setLineDash([]); g.beginPath(); g.arc(...p, 6 * big, 0, 7); g.fillStyle = C.panel; g.fill(); g.lineWidth = 3 * big; g.stroke(); };
-    dot(me, C.ours); if (over) dot(over, C.ink);
+    const big = Math.min(2, Math.max(1, W / (el.clientWidth || W))), me = picked(); g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H); g.lineJoin = g.lineCap = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const box = [-1.05, 1.05].flatMap((x) => [-TALL, TALL].flatMap((y) => [-1.5, 1.5].map((z) => view([x, y, z])))), xs = box.map((p) => p[0]), ys = box.map((p) => p[1]), [l, r, d, t] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    zoom = Math.min((W - 150 * big) / (r - l), (H - 84 * big) / (t - d)); mid = [(l + r) / 2, (d + t) / 2 - 12 * big / zoom]; // 어느 쪽으로 돌려도 축 이름까지 들어오게
+    const nr = Math.cos(yaw) > 0 ? 16 : 1, nk = Math.sin(yaw) > 0 ? K : 0, fr = 17 - nr, fk = K - nk, sk = nk ? 1 : -1, sr = nr > 1 ? 1 : -1, marks = [...Array(Math.floor(top / 20) * 2 + 1).keys()].map((i) => (i - Math.floor(top / 20)) * 20);
+    const trace = (...p) => { g.beginPath(); p.forEach((q) => g.lineTo(q[0], q[1])); };
+    trace(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => flat([a * 1.13, -TALL, b * 1.58]))); g.closePath(); g.shadowColor = 'rgb(0 0 0 / .45)'; g.shadowBlur = 60; g.shadowOffsetY = 28; g.fillStyle = '#223338'; g.fill(); g.shadowColor = 'transparent';
+    g.lineWidth = 1; for (const v of marks) { g.strokeStyle = v ? 'rgb(163 183 181 / .16)' : 'rgb(163 183 181 / .5)'; trace(at(nr, fk, v), at(fr, fk, v), at(fr, nk, v)); g.stroke(); }
+    const a = Math.cos(yaw), s = Math.sin(yaw);
+    if (gpu) { gpu.draw(W * D, H * D, [a, s, Math.cos(pitch), Math.sin(pitch)], [mid[0], mid[1], zoom * 2 / W, zoom * 2 / H], [EYE, TALL, top]); g.drawImage(gpu.el, 0, 0, W, H); }
+    const type = (size, bold) => { g.font = `${bold ? 700 : 500} ${size * big}px 'Pretendard Variable', sans-serif`; }, word = (q, dx, dy, dz, text, name) => { const [x, y, z] = spot(...q), p = flat([x + dx * big, y + dy * big, z + dz * big]); type(name ? 14 : 13, name); g.fillStyle = name ? C.ink : C.dim; g.fillText(text, p[0], p[1]); };
+    for (const x of [1, 4, 8, 12, 16]) word([x, nk, -top], sk * 0.22, 0, 0, `${x}등`); word([8.5, nk, -top], sk * 0.47, 0, 0, '등수', 1);
+    for (let k = 0; k <= K; k++) word([nr, k, -top], 0, 0, sr * 0.22, upTo(k, K, '')); word([nr, K / 2, -top], 0, 0, sr * 0.45, '킬', 1);
+    const left = at(nr, fk, 0)[0] < at(fr, nk, 0)[0] ? [nr, fk] : [fr, nk], tick = (v) => { const p = at(...left, v); return [p[0] - 24 * big, p[1]]; }; // 등락 눈금은 왼쪽 모서리
+    type(13); g.fillStyle = C.dim; for (const v of marks) if (v > -top) g.fillText(signed(v), ...tick(v)); type(14, 1); g.fillStyle = C.ink; const [tx, ty] = tick(top); g.fillText('등락', tx, ty - 22 * big);
+    const pin = ([r, k], text, on) => { // 지형에 꽂은 핀과 값
+      const [x, y] = at(r, k, drawn(r, k)), v = Math.round(value(r, k, me[2])), tip = y - 34 * big; g.strokeStyle = C.ink; g.lineWidth = 2 * big; trace([x, y], [x, tip]); g.stroke(); g.beginPath(); g.arc(x, y, 4.5 * big, 0, 7); g.fillStyle = on ? C.ours : C.ink; g.fill(); g.strokeStyle = '#1b292d'; g.lineWidth = 1.5 * big; g.stroke();
+      type(15, 1); const say = `${text}${signed(v)}`, w = g.measureText(say).width + 20 * big, high = 28 * big; g.beginPath(); g.roundRect(Math.min(W - w - 2, Math.max(2, x - w / 2)), tip - high, w, high, high / 2); g.fillStyle = on ? C.ours : C.ink; g.fill(); g.fillStyle = '#1d2420'; g.fillText(say, Math.min(W - w / 2 - 2, Math.max(w / 2 + 2, x)), tip - high / 2 + 1);
+    };
+    pin(me, '', true); if (over && String(over) !== String(me)) pin(over, `${over[0]}등 ${upTo(over[1], K, '킬')} `, false);
+    if (!gpu) { type(15); g.fillStyle = C.dim; g.fillText('이 기기에서는 3D를 그릴 수 없음', W / 2, H / 2); }
     show(...(over ?? me)); el.setAttribute('aria-label', `3D 예상도, ${me[0]}등 ${upTo(me[1], K, '킬')} ${upTo(me[2], TOP.assists, '어시스트')} ${signed(Math.round(value(...me)))}점`);
   }
-  const inside = (xy, x, y) => xy.reduce((on, [ax, ay], i) => { const [bx, by] = xy.at(i - 1); return ay > y !== by > y && x < (bx - ax) * (y - ay) / (by - ay) + ax ? !on : on; }, false);
-  const hit = (e) => { const b = el.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * W, y = (e.clientY - b.top) / b.height * H, c = cells.findLast((c) => inside(c.xy, x, y)); return c ? [Math.round(c.r), Math.round(c.k), picked()[2]] : null; };
-  const turn = (x, y) => { yaw += x; pitch = Math.min(1.35, Math.max(0.1, pitch + y)); paint(); };
+  // 새 높이로 부드럽게 옮겨 간다
+  function step() {
+    frame = 0; let far = 0; for (let i = 0; i < total; i++) { const d = goal[i] - now[i]; far = Math.max(far, Math.abs(d)); now[i] += d * 0.28; } if (far < 0.3) now.set(goal);
+    gpu?.load(points()); paint(); if (far >= 0.3 && el.isConnected) frame = requestAnimationFrame(step);
+  }
+  function fresh() {
+    goal = heights(); if (!now) { now = goal.slice(); gpu?.load(points(), index()); return paint(); }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) now.set(goal);
+    show(...picked()); frame ||= requestAnimationFrame(step);
+  }
+  const hit = (e) => { // 화면에서 가까운 지형 점 가운데 가장 앞의 것
+    const b = el.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * W, y = (e.clientY - b.top) / b.height * H; let best = null;
+    for (let i = 0; i <= NR; i += 4) for (let j = 0; j <= NK; j += 4) { const p = at(1 + i * 15 / NR, j * K / NK, now[id(i, j)]); if (Math.hypot(p[0] - x, p[1] - y) < 13 && (!best || p[2] > best.d)) best = { d: p[2], q: [Math.round(1 + i * 15 / NR), Math.round(j * K / NK), picked()[2]] }; }
+    return best?.q ?? null;
+  };
+  const turn = (x, y) => { yaw += x; pitch = Math.min(1.35, Math.max(0.15, pitch + y)); paint(); };
   el.onpointerdown = (e) => { from = { x: e.clientX, y: e.clientY, far: 0 }; el.setPointerCapture(e.pointerId); };
   el.onpointermove = (e) => {
     if (from) { const x = e.clientX - from.x, y = e.clientY - from.y; from = { x: e.clientX, y: e.clientY, far: from.far + Math.abs(x) + Math.abs(y) }; if (from.far > 4) { over = null; turn(x * 0.008, y * 0.008); } return; }
@@ -276,8 +316,8 @@ function surface({ value, top, picked, pick, show }) {
   el.onpointerup = (e) => { const q = from?.far <= 4 && hit(e); from = null; if (q) { over = null; pick(q); paint(); } };
   el.onpointercancel = () => { from = null; }; el.onpointerleave = () => { if (over) { over = null; paint(); } };
   el.onkeydown = (e) => { const d = { ArrowLeft: [-0.12, 0], ArrowRight: [0.12, 0], ArrowUp: [0, -0.12], ArrowDown: [0, 0.12] }[e.key]; if (d) { e.preventDefault(); turn(...d); } };
-  new ResizeObserver(paint).observe(el);
-  return { el, paint };
+  new ResizeObserver(() => now && paint()).observe(el);
+  return { el, paint, fresh };
 }
 async function rpPage() {
   const all = await api('rp');
@@ -291,13 +331,13 @@ async function rpPage() {
     if (!model) return [h('p.dim', {}, '기록이 더 쌓이면 표시')];
     const { at, exact, rows, lo, hi } = model; score = Math.min(hi, Math.max(lo, score));
     const out = h('output', { for: 'rp' }), table = h('table.heat'), line = h('.rpline'), chips = h('.chips'), read = h('.read', { 'aria-live': 'polite' });
-    const cuts = [['등수', 1, 16], ['킬', 0, TOP.kills], ['어시스트', 0, TOP.assists]].map(([name, min, max], i) => { const el = h('input', { type: 'range', min, max, 'aria-label': name, oninput: () => { sel = sel.with(i, Number(el.value)); solid.paint(); } }); return { name, el }; });
+    const cuts = [['등수', 1, 16], ['킬', 0, TOP.kills], ['어시스트', 0, TOP.assists]].map(([name, min, max], i) => { const el = h('input', { type: 'range', min, max, 'aria-label': name, oninput: () => { sel = sel.with(i, Number(el.value)); if (i === 2) solid.fresh(); else solid.paint(); } }); return { name, el }; });
     const solid = tab === 'cube' && surface({ value: (...q) => exact(score, ...q), top: Math.ceil(Math.max(exact(lo, 1, TOP.kills, TOP.assists), -exact(hi, 16, 0, 0)) / 10) * 10, picked: () => sel, pick: (q) => { sel = q; },
       show: (r, k, a) => { cuts.forEach(({ el }, i) => { el.value = sel[i]; }); const v = at(score, r, k, a); read.replaceChildren(h('span', {}, `${r}등 · ${upTo(k, TOP.kills, '킬')} · ${upTo(a, TOP.assists, '어시스트')}`), h(`b.${tone(v)}`, {}, signed(v)), h('span.dim', {}, `${score} → ${score + v}점${same(rows, r, k, a, 1).length ? '' : ' · 비슷한 기록 없음'}`)); } });
     const paint = () => { // 점수를 끄는 동안에는 그래프만 다시 그린다
       out.textContent = `${score}점 · ${tierOf(score).sub}`;
-      redraw(chips, FLOORS.map(([t, f], i) => [t, Math.max(lo, f), Math.min(hi, FLOORS[i + 1]?.[1] ?? hi)]).filter(([, a, b]) => a < b).map(([t, a, b]) => button(t, tierOf(score).tier === t, () => pickScore(Math.round((a + b) / 20) * 10))));
-      if (solid) return solid.paint();
+      redraw(chips, FLOORS.map(([t, f], i) => [t, Math.max(lo, f), Math.min(hi, FLOORS[i + 1]?.[1] ?? hi)]).filter(([, a, b]) => a < b).map(([t, a, b]) => h('button.btn', { 'aria-pressed': tierOf(score).tier === t ? 'true' : 'false', onclick: () => { pickScore(Math.round((a + b) / 20) * 10); bar.value = score; paint(); } }, t)));
+      if (solid) return solid.fresh();
       const as = [...Array(TOP.assists + 1).keys()], ks = [...Array(TOP.kills + 1).keys()];
       redraw(table, [h('thead', {}, h('tr', {}, h('td'), as.map((a) => h('th', { scope: 'colgroup', colspan: ks.length }, upTo(a, TOP.assists, '어시')))), h('tr', {}, h('th', { scope: 'col' }, '등수'), as.map(() => ks.map((k) => h('th', { scope: 'col' }, upTo(k, TOP.kills, '킬')))))),
         h('tbody', {}, [...Array(16).keys()].map((i) => h('tr', {}, h('th', { scope: 'row' }, `${i + 1}등`), as.map((a) => ks.map((k) => {
@@ -323,7 +363,7 @@ async function rpPage() {
     paint();
     return [h('.set', {}, h('label', { for: 'rp' }, '시작 점수'), bar, out),
       chips, solid ? [read, solid.el, h('.cuts', {}, cuts.map(({ name, el }) => h('label', {}, name, el)))] : [h('.heatbox', {}, table), line],
-      h('p.dim.note', {}, `${rows.length}판으로 추정 · 오차 중간값 ${model.off}점 · 오르내림 ${Math.round(model.hit * 100)}% 일치 · 시작 점수 100점마다 ${signed(Math.round(model.per * 10) / 10)}점 · ${solid ? '높을수록 오름 · 끌어서 회전' : '흐린 칸은 비슷한 기록 없음 · 점은 실제 기록'}`)];
+      h('p.dim.note', {}, `${rows.length}판으로 추정 · 오차 중간값 ${model.off}점 · 오르내림 ${Math.round(model.hit * 100)}% 일치 · 시작 점수 100점마다 ${signed(Math.round(model.per * 10) / 10)}점 · ${solid ? '끌어서 회전' : '흐린 칸은 비슷한 기록 없음 · 점은 실제 기록'}`)];
   }
   const steps = () => [h('table.rpgrid.cmp', {}, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '단계'), h('th', { scope: 'col' }, '판'), RANKS.map((rk) => h('th', { scope: 'col' }, rk[0])), h('th', { scope: 'col' }, '오르는 등수'))),
     h('tbody', {}, bands(all.filter((r) => r.mode === mode)).map((b) => {
