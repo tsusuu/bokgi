@@ -267,6 +267,7 @@ class View {
     if (e.key === 'f' && document.fullscreenEnabled) return full();
     if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); this.play(!this.playing); }
     else if (e.key === 'ArrowLeft') this.seek(this.t - step); else if (e.key === 'ArrowRight') this.seek(this.t + step);
+    else if ((e.key === '[' || e.key === ']' || e.key === '{' || e.key === '}') && this.film) this.nudge((e.key === '[' || e.key === '{' ? -1 : 1) * (e.shiftKey ? 10 : 1));
     else if (e.key === 'n' || e.key === 'p') { const l = this.mom.flatMap((x) => [x, ...(x.log ?? [])]).sort((a, b) => a.t - b.t).filter((x) => (e.key === 'n' ? x.t > this.t + 31 : x.t < this.t - 1)), x = e.key === 'n' ? l[0] : l.at(-1); if (x) this.seek(x.t - 30); }
   }
   paint(all) {
@@ -644,11 +645,37 @@ class View {
       s.filter((x) => x.hits).map((x) => { const top = Math.max(1, ...x.ranges.map((r) => r.dmg)); return [h('h3', {}, m.name(x.i)), h('table', {}, h('tr', {}, ['무기', '발사', '명중', '딜량', '기절'].map((k) => h('th', {}, k))), x.guns.filter((g) => g.shots || g.hits).map((g) => h('tr', {}, [g.name, g.shots, g.hits, Math.round(g.dmg), g.knocks].map((v) => h('td', {}, v))))), h('table', {}, x.ranges.map((r) => h('tr', {}, h('td', {}, r.label), h('td', { style: 'width:60%' }, h('.bar', {}, h('i', { style: `width:${r.dmg / top * 100}%` }))), h('td', {}, r.dmg))))]; })];
   }
   // ── 영상: 유튜브 링크나 내 컴퓨터의 파일(열기만 하고 올리지 않는다) ──
+  // 싱크는 세 가지: 킬로그가 뜬 순간에 영상을 멈추고 그 사건 고르기 / 지금 장면끼리 맞추기 / 맞추기 모드에서 지도만 따로 옮기기
   video() {
-    const f = this.film, url = h('input', { type: 'url', name: 'tube', placeholder: '유튜브 링크', 'aria-label': '유튜브 링크', autocomplete: 'off' }), save = () => localStorage.setItem(f.key, f.offset);
-    return [h('form.link', { onsubmit: (e) => { e.preventDefault(); this.openTube(url.value); } }, url, h('button.btn', {}, '열기')),
-      h('input', { type: 'file', accept: 'video/*', 'aria-label': '영상 파일', onchange: (e) => this.openFile(e.target.files[0]) }),
-      f && [h('br'), h('br'), h('button.btn.main', { onclick: () => { f.offset = this.t - f.v.currentTime * 10; save(); if (f.v.max < this.rate) this.setRate(f.v.max); this.side(); toast('싱크 완료'); } }, '영상과 지도를 같은 장면에 두고 싱크'), ' ', h('button.btn', { onclick: () => this.closeFilm() }, '영상 닫기'), h('br'), h('br'), h('p.dim', {}, f.offset === null ? '싱크 안 됨' : '싱크 조절'), f.offset !== null && h('div', {}, [-10, -1, 1, 10].map((x) => [h('button.btn', { onclick: () => { f.offset += x; save(); this.syncFilm(true); } }, `${x > 0 ? '+' : ''}${x / 10}초`), ' ']))]];
+    const f = this.film, url = h('input', { type: 'url', name: 'tube', placeholder: '유튜브 링크', 'aria-label': '유튜브 링크', autocomplete: 'off' });
+    const open = [h('form.link', { onsubmit: (e) => { e.preventDefault(); this.openTube(url.value); } }, url, h('button.btn', {}, '열기')),
+      h('input', { type: 'file', accept: 'video/*', 'aria-label': '영상 파일', onchange: (e) => this.openFile(e.target.files[0]) })];
+    if (!f) return open;
+    const { m } = this, mine = new Set(this.mates), who = (i) => m.name(i);
+    const feed = [...m.knocks.filter((k) => mine.has(k[1]) || mine.has(k[2])).map((k) => ({ t: k[0], good: mine.has(k[1]) && !mine.has(k[2]) ? 1 : -1, text: `${k[1] >= 0 ? who(k[1]) : '?'} → ${who(k[2])}`, sub: '기절' })),
+      ...m.kills.filter((k) => mine.has(k[1]) || mine.has(k[3])).map((k) => ({ t: k[0], good: mine.has(k[1]) && !mine.has(k[3]) ? 1 : -1, text: `${k[1] >= 0 ? who(k[1]) : '?'} → ${who(k[3])}`, sub: '킬' }))].sort((a, b) => a.t - b.t);
+    if (f.adjust) return [h('p', {}, h('b', {}, '맞추기 모드'), ' · 영상과 지도가 따로 움직임'), h('p.dim', {}, '영상은 그대로 두고 지도 시간 막대나 ←→(Shift는 크게)로 같은 장면을 찾은 뒤 고정하세요.'), h('br'),
+      h('button.btn.main', { onclick: () => this.endAdjust(true) }, '이 장면으로 고정'), ' ', h('button.btn', { onclick: () => this.endAdjust(false) }, '취소')];
+    return [open, h('br'), h('br'), h('button.btn', { onclick: () => this.closeFilm() }, '영상 닫기'),
+      h('h3', {}, f.offset === null ? '싱크 안 됨' : '싱크됨'),
+      h('p.dim', {}, '영상을 킬로그가 뜬 순간에 멈추고, 아래에서 그 사건을 누르면 맞춰집니다.'),
+      h('.feed', {}, feed.map((x) => this.row(x.t, x.good, x.text, x.sub, () => this.setOffset(x.t - f.v.currentTime * 10, x.t))), !feed.length && h('p', {}, '우리 팀 킬·기절 없음')),
+      h('br'), h('button.btn', { onclick: () => this.setOffset(this.t - f.v.currentTime * 10, this.t) }, '지금 화면끼리 맞추기'), ' ', h('button.btn', { onclick: () => this.startAdjust() }, '맞추기 모드'),
+      f.offset !== null && [h('p.dim', { style: 'margin-top:12px' }, '미세 조정 ( [ ] 키 0.1초, Shift는 1초 )'), h('div', {}, [-10, -1, 1, 10].map((x) => [h('button.btn', { onclick: () => this.nudge(x) }, `${x > 0 ? '+' : ''}${x / 10}초`), ' ']))]];
+  }
+  setOffset(o, at) {
+    const f = this.film; f.offset = Math.round(o); localStorage.setItem(f.key, f.offset);
+    if (f.v.max < this.rate) this.setRate(f.v.max);
+    if (at !== undefined) this.seek(at, true);
+    this.side(); toast('싱크 완료');
+  }
+  nudge(x) { const f = this.film; if (!f || f.offset === null) return; f.offset += x; localStorage.setItem(f.key, f.offset); this.syncFilm(true); this.side(); toast(`지도 ${x > 0 ? '+' : ''}${x / 10}초`); }
+  // 맞추는 동안에는 싱크를 풀어 둔다(영상과 지도가 서로를 옮기지 않게)
+  startAdjust() { const f = this.film; this.play(false); f.v.pause(); f.adjust = { was: f.offset }; f.offset = null; this.side(); }
+  endAdjust(keep) {
+    const f = this.film; if (!f?.adjust) return; const { was } = f.adjust; f.adjust = null;
+    if (keep) return this.setOffset(this.t - f.v.currentTime * 10);
+    f.offset = was; this.syncFilm(true); this.side();
   }
   openTube(link) {
     const at = tubeId(link);

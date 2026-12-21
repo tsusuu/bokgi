@@ -89,6 +89,7 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
 .lanes { width: 100%; display: block; margin: 8px 0 2px; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: pan-y; } .lanes text { font-size: 11px; fill: var(--dim); } .lanes .g { font-weight: 600; } .lanes .bg { fill: rgb(255 255 255 / .08); } .lanes .dn { fill: url(#hatch); }
 .lanes .w { font-size: 10.5px; font-weight: 600; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: rgb(10 14 20 / .75); stroke-width: 2.5px; } .lanes .n { font-size: 10.5px; font-weight: 600; fill: #fff; text-anchor: middle; } .lanes .hit { fill: #fff; } .lanes .x { font-size: 10px; text-anchor: middle; } .lanes .ax { stroke: rgb(255 255 255 / .12); } .lanes .now { stroke: #fff; stroke-width: 1.5; }
 .bar { height: 8px; background: var(--raise); border-radius: 2px; } .bar i { display: block; height: 100%; background: var(--ours); border-radius: 2px; }
+.feed { max-height: 260px; overflow-y: auto; margin: 6px 0; scrollbar-width: thin; } .feed .row { font-size: 13px; padding: 4px 8px; }
 .link { display: flex; gap: 8px; margin-bottom: 12px; } .link input { flex: 1; min-width: 0; background: rgb(0 0 0 / .35); border: 1px solid var(--line); padding: 6px 10px; }
 .time { grid-area: time; background: var(--k); padding: 8px 14px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; }
 .play { display: grid; gap: 6px; } .play output { display: none; } .play .btn { min-width: 58px; text-align: center; }
