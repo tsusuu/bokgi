@@ -295,7 +295,7 @@ class View {
   fit() {
     // 1920×1080에서 보던 배치를 창 크기에 맞춰 통째로 줄이고 설정의 배율을 곱한다. 패널이 서로 겹칠 만큼은 키우지 않는다. 앱에서는 보기 > 확대가 먹도록 창의 바깥 크기로 잰다
     const [W, H] = DESK ? [outerWidth, outerHeight] : [innerWidth, innerHeight]; this.scale = innerWidth > 760 ? Math.min(innerWidth / 1000, innerHeight / 620, Math.max(0.68, Math.min(1, W / 1920, H / 1080)) * ui()) : 1;
-    this.cv.closest('.game-view').style.setProperty('--z', this.scale);
+    this.cv.closest('.game-view').style.setProperty('--z', this.scale); if (this.film) this.placeFilm(); // 배율이 바뀐 뒤에 영상 창 자리를 다시 잡는다
     const d = this.dpr = (devicePixelRatio || 1) * this.scale;
     for (const c of [this.cv, this.tl]) { const w = Math.round(c.clientWidth * d), hh = Math.round(c.clientHeight * d); if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; } }
     this.cam ??= { x: this.m.size / 2, y: this.m.size / 2, z: 0.05 };
@@ -698,7 +698,7 @@ class View {
     // 영상 쪽 조작도 지도에 반영한다
     on('seeked', () => { if (f.offset !== null && !this.playing) this.seek(v.currentTime * 10 + f.offset, true); });
     on('play', () => { if (f.offset !== null && !this.playing) { this.setRate(1); this.play(true); } }); on('pause', () => { if (f.offset !== null && this.playing && !v.ended) this.play(false); });
-    on('loadedmetadata', () => this.syncFilm(true)); this.side();
+    on('loadedmetadata', () => { this.syncFilm(true); this.placeFilm(this.filmPos ?? undefined); }); this.side();
   }
   // 영상 창: 위 막대를 끌면 옮기고, 모서리를 끌면 크기를 바꾼다. 자리는 판이 바뀌어도 그대로 둔다
   filmGrip() {
@@ -713,7 +713,6 @@ class View {
     this.filmSize = h('.film-size', { title: '끌어서 크기 바꾸기' });
     drag(bar, (r, dx, dy) => this.placeFilm({ x: r.left + dx, y: r.top + dy, w: r.width }));
     drag(this.filmSize, (r, dx) => this.placeFilm({ x: r.left, y: r.top, w: r.width + dx }));
-    addEventListener('resize', () => this.placeFilm(), { signal: this.live.signal });
     return bar;
   }
   // 저장한 자리가 없으면 원래처럼 지도 오른쪽 아래. 화면 밖으로는 못 나가게 한다
@@ -722,9 +721,12 @@ class View {
     if (!p) { try { p = JSON.parse(localStorage.getItem('filmPos')); } catch { p = null; } }
     if (!p || matchMedia('(max-width: 760px)').matches) { this.filmPos = null; s.position = s.left = s.top = s.width = ''; return; }
     // 자리는 화면 픽셀로 저장하고, 화면 배율(--z)이 걸린 안쪽 단위로 바꿔 넣는다
-    const z = Number(getComputedStyle(box.parentElement).zoom) || 1, w = Math.round(Math.max(240, Math.min(p.w, innerWidth - 16))), hh = box.offsetHeight * z || w * 9 / 16 + 24;
-    this.filmPos = { x: Math.round(Math.max(0, Math.min(p.x, innerWidth - w))), y: Math.round(Math.max(0, Math.min(p.y, innerHeight - Math.min(hh, innerHeight)))), w };
-    Object.assign(s, { position: 'fixed', left: `${this.filmPos.x / z}px`, top: `${this.filmPos.y / z}px`, width: `${w / z}px` });
+    const z = this.scale || 1, w = Math.round(Math.max(240, Math.min(p.w, innerWidth - 16))), x = Math.round(Math.max(0, Math.min(p.x, innerWidth - w)));
+    Object.assign(s, { position: 'fixed', width: `${w / z}px` });
+    // 넓이를 먼저 넣고 바뀐 높이로 세로 자리를 맞춘다
+    const hh = Math.min(box.offsetHeight * z, innerHeight), y = Math.round(Math.max(0, Math.min(p.y, innerHeight - hh)));
+    this.filmPos = { x, y, w };
+    Object.assign(s, { left: `${x / z}px`, top: `${y / z}px` });
   }
   closeFilm() { if (!this.film) return; this.film.close(); this.film = null; this.filmBox.replaceChildren(); this.filmBox.hidden = true; localStorage.removeItem(`tube:${this.m.id}`); this.side(); }
   syncFilm(jump) {
