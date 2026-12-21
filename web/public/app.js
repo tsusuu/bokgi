@@ -378,17 +378,17 @@ class View {
       if (zone.w) { ring(zone.w, zone.w.r); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); }
       if (zone.red) { ring(zone.red, zone.red.r); g.fillStyle = 'rgb(230 60 40 / .25)'; g.fill(); }
     }
-    const text = (s, x, y, color, size = 12, align = 'center') => { g.font = `600 ${size}px 'IBM Plex Sans KR', sans-serif`; g.textAlign = align; g.lineWidth = 3.5; g.lineJoin = 'round'; g.strokeStyle = 'rgb(15 26 29 / .9)'; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y); };
+    const text = (s, x, y, color, size = 13, align = 'center') => { g.font = `600 ${size}px 'Pretendard Variable', 'IBM Plex Sans KR', sans-serif`; g.textAlign = align; g.lineWidth = 3.5; g.lineJoin = 'round'; g.strokeStyle = 'rgb(15 26 29 / .9)'; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y); };
     // 이름표: 팀 색 바탕에 번호·이름·체력. 겹치면 우리 팀은 위로 올리고, 적은 생략한다(크게 보면 나온다)
     const boxes = [], free = (b) => !boxes.some((o) => b[0] < o[1] && b[1] > o[0] && b[2] < o[3] && b[3] > o[2]);
     const plate = (i, x, y, color, hp, down, must) => {
-      g.font = "600 12px 'IBM Plex Sans KR', sans-serif"; const s = `${m.team[i]} ${m.name(i)}`, W = Math.max(56, g.measureText(s).width + 10), H = 20, tip = y; y -= H + 6;
+      g.font = "600 13.5px 'Pretendard Variable', 'IBM Plex Sans KR', sans-serif"; const s = `${m.team[i]} ${m.name(i)}`, W = Math.max(58, g.measureText(s).width + 12), H = 22, tip = y; y -= H + 6;
       const b = () => [x - W / 2 - 1, x + W / 2 + 1, y - 1, y + H + 1];
       if (!free(b()) && !must) return;
       for (let k = 0; k < 8 && !free(b()); k++) y -= H + 3;
       boxes.push(b());
-      g.globalAlpha = 0.94; g.fillStyle = color; g.fillRect(x - W / 2, y, W, H); g.beginPath(); g.moveTo(x - 4, y + H); g.lineTo(x + 4, y + H); g.lineTo(x, Math.max(y + H + 5, tip)); g.fill(); g.globalAlpha = 1;
-      g.fillStyle = '#111820'; g.textAlign = 'left'; g.fillText(s, x - W / 2 + 5, y + 12.5);
+      g.save(); g.shadowColor = 'rgb(0 0 0 / .75)'; g.shadowBlur = 5; g.shadowOffsetY = 1; g.fillStyle = color; g.fillRect(x - W / 2, y, W, H); g.restore(); g.strokeStyle = 'rgb(9 13 20 / .9)'; g.lineWidth = 1.5; g.strokeRect(x - W / 2, y, W, H); g.globalAlpha = 0.94; g.fillStyle = color; g.fillRect(x - W / 2, y, W, H); g.beginPath(); g.moveTo(x - 4, y + H); g.lineTo(x + 4, y + H); g.lineTo(x, Math.max(y + H + 5, tip)); g.fill(); g.globalAlpha = 1;
+      g.fillStyle = '#111820'; g.textAlign = 'left'; g.fillText(s, x - W / 2 + 6, y + 13.5);
       g.fillStyle = 'rgb(9 13 20 / .55)'; g.fillRect(x - W / 2 + 3, y + H - 5, W - 6, 3); g.fillStyle = down ? '#d3170a' : '#fff'; g.fillRect(x - W / 2 + 3, y + H - 5, (W - 6) * (down ? 1 : Math.max(0, hp) / 100), 3);
     };
     for (const [at, x, y] of m.drops) if (at <= t) { g.fillStyle = '#d8483a'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.fillRect(X(x) - 5, Y(y) - 5, 10, 10); g.strokeRect(X(x) - 5, Y(y) - 5, 10, 10); }
@@ -436,7 +436,7 @@ class View {
       else if (!down && p.hp < 100) { g.beginPath(); g.arc(x, y, r + 3.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.hp / 100); g.strokeStyle = p.hp < 40 ? '#ff5340' : '#fff'; g.lineWidth = 2; g.stroke(); }
       if (i === this.pick) { g.beginPath(); g.arc(x, y, r + 8, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); }
       if (ride) text(m.team[i], x + 17, y + 4, color, 12, 'left');
-      else if (!mine || z < 0.25) { g.font = "700 10px 'IBM Plex Sans KR', sans-serif"; g.textAlign = 'center'; g.fillStyle = down ? color : '#1d2420'; g.fillText(m.team[i], x, y + 3.5); }
+      else if (!mine || z < 0.25) { g.font = "700 11px 'Pretendard Variable', 'IBM Plex Sans KR', sans-serif"; g.textAlign = 'center'; g.fillStyle = down ? color : '#1d2420'; g.fillText(m.team[i], x, y + 4); }
       if (this.show.name && (mine || z > 0.55 || i === this.pick)) after[mine || i === this.pick ? 'unshift' : 'push'](() => plate(i, x, y - (ride ? 13 : 10), color, p.hp, down, mine || i === this.pick));
     }
     for (const f of after) f();
@@ -457,7 +457,7 @@ class View {
     g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, hh);
     // 남은 팀 수(뒤 배경 계단)
     g.beginPath(); g.moveTo(0, hh); let left = ends.length; g.lineTo(0, 20); for (const e of ends) { const y = (k) => hh - (hh - 20) * k / ends.length; g.lineTo(X(e), y(left)); left--; g.lineTo(X(e), y(left)); } g.lineTo(w, hh); g.fillStyle = 'rgb(255 255 255 / .08)'; g.fill();
-    g.font = "500 11px 'IBM Plex Sans KR', sans-serif"; g.textAlign = 'left';
+    g.font = "500 12.5px 'Pretendard Variable', 'IBM Plex Sans KR', sans-serif"; g.textAlign = 'left';
     for (const c of m.circles) { const a = X(c.from ?? c.t), b = X(c.to ?? m.end); g.fillStyle = '#1d49ff'; if (c.from !== null) g.fillRect(a, 2, b - a, 14); g.fillStyle = '#fff'; g.fillRect(X(c.t), 2, 1.5, 14); g.fillText(c.n, X(c.t) + 5, 13); }
     for (const f of this.fights) if (!f.small) { g.fillStyle = f === this.fight ? 'rgb(255 255 255 / .2)' : 'rgb(255 255 255 / .07)'; g.fillRect(X(f.t0) - 2, 20, Math.max(4, X(f.t1) - X(f.t0) + 4), hh - 34); }
     g.fillStyle = 'rgb(255 255 255 / .3)'; g.fillRect(0, mid, w, 1);
@@ -708,5 +708,7 @@ async function route() {
   }
   catch (e) { if (e.message !== 'login') { console.error(e); app.replaceChildren(h('.gate', {}, h('h1', {}, '불러오기 실패'), h('p', {}, '새로고침 후에도 같으면 디스코드 건의하기'))); } }
 }
+// 글꼴이 늦게 받아지면 캔버스(지도·시간 막대)를 다시 그린다
+document.fonts?.addEventListener('loadingdone', () => dispatchEvent(new Event('resize')));
 addEventListener('hashchange', route);
 route();
