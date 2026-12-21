@@ -1,6 +1,5 @@
-// 점수 기준표 계산(화면은 app.js). rows: [{ mode, s: 판 시작 점수, rank, kills, delta, foe, mine }]
+// 점수 기준표 계산(화면은 app.js). rows: [{ mode, s: 판 시작 점수, rank, kills, assists(모르면 null), delta, foe, mine }]
 export const FLOORS = [['브론즈', 1000], ['실버', 1400], ['골드', 1800], ['플래티넘', 2200], ['크리스탈', 2600], ['다이아몬드', 3000], ['마스터', 3400]];
-export const KILLS = [['0킬', 0, 0], ['1~2킬', 1, 2], ['3~4킬', 3, 4], ['5킬 이상', 5, Infinity]];
 export const RANKS = [['1등', 1, 1], ['2~3등', 2, 3], ['4~6등', 4, 6], ['7~10등', 7, 10], ['11등 아래', 11, Infinity]];
 
 // 점수 → 단계가 시작하는 점수(100점 단위, 마스터는 하나, 브론즈 아래는 브론즈 4)
@@ -12,10 +11,7 @@ export function tierOf(rp) {
 }
 
 const avg = (l) => (l.length ? Math.round(l.reduce((n, r) => n + r.delta, 0) / l.length) : null);
-const pick = (rows, [, lo, hi], [, a, b] = [0, 0, Infinity]) => rows.filter((r) => r.rank >= lo && r.rank <= hi && r.kills >= a && r.kills <= b);
-// 등수(줄) × 킬(칸) 평균 등락과 판 수
-export const grid = (rows) => RANKS.map((rk) => KILLS.map((k) => { const l = pick(rows, rk, k); return { avg: avg(l), n: l.length }; }));
-export const byRank = (rows) => RANKS.map((rk) => { const l = pick(rows, rk); return { avg: avg(l), n: l.length }; });
+export const byRank = (rows) => RANKS.map(([, lo, hi]) => avg(rows.filter((r) => r.rank >= lo && r.rank <= hi)));
 
 // '이 등수까지 오르고 그 아래는 떨어졌다'로 나눴을 때 가장 많이 맞는 등수
 export function cut(l) {
@@ -27,7 +23,6 @@ export function cut(l) {
   for (let c = 2; c <= 30; c++) if (hit(c) > hit(best)) best = c;
   return { rank: best, hit: hit(best), n: l.length };
 }
-export const cuts = (rows) => KILLS.map((k) => ({ name: k[0], ...cut(rows.filter((r) => r.kills >= k[1] && r.kills <= k[2])) }));
 
 // 단계별 묶음(높은 단계부터)
 export function bands(rows) {
@@ -36,15 +31,33 @@ export function bands(rows) {
   return [...m].sort((a, b) => b[0] - a[0]).map(([band, l]) => ({ band, ...tierOf(band), rows: l }));
 }
 
-// 처음 보여 줄 구간: 내 단계가 8판 이상이면 단계, 티어가 5판 이상이면 티어, 아니면 전체
-export function start(rows, rp) {
-  if (rp == null) return {};
-  const b = bandOf(rp), t = tierOf(rp).tier;
-  if (rows.filter((r) => bandOf(r.s) === b).length >= 8) return { tier: t, band: b };
-  if (rows.filter((r) => tierOf(r.s).tier === t).length >= 5) return { tier: t };
-  return {};
+// 등락 추정. 기록을 보면 오르면 +15부터, 떨어지면 -15부터 시작하고(그 사이 값이 거의 없다) 거기에 등수·킬·어시스트·시작 점수 몫이 붙는다.
+// 킬은 4, 어시스트는 3부터 더 해도 거의 같다. 등수가 낮을수록(6등까지) 킬·어시스트 몫이 크다
+const JUMP = 15, NEED = 60, terms = (s, rank, k, a) => { const m = Math.min(rank, 6) + 2; return [1, rank, Math.max(rank - 4, 0), Math.max(rank - 7, 0), (s - 2500) / 100, Math.min(k, 4) * m, Math.min(a, 3) * m]; };
+export const TOP = { kills: 4, assists: 3 };
+const dot = (x, w) => x.reduce((n, v, i) => n + v * w[i], 0);
+// 연립방정식(가우스 소거)
+function solve(A, y) {
+  const n = y.length, M = A.map((r, i) => [...r, y[i]]);
+  for (let i = 0; i < n; i++) {
+    const p = M.reduce((b, r, j) => (j >= i && Math.abs(r[i]) > Math.abs(M[b][i]) ? j : b), i); [M[i], M[p]] = [M[p], M[i]];
+    for (let j = 0; j < n; j++) if (j !== i) { const f = M[j][i] / M[i][i]; for (let c = i; c <= n; c++) M[j][c] -= f * M[i][c]; }
+  }
+  return M.map((r, i) => r[n] / r[i]);
 }
-export const within = (rows, { tier, band }) => rows.filter((r) => (band != null ? bandOf(r.s) === band : !tier || tierOf(r.s).tier === tier));
+// 기록이 모자라면 null. 팀원 이탈처럼 크게 벗어난 판은 덜 믿는다(반복 가중 최소제곱)
+export function fit(all) {
+  const rows = all.filter((r) => r.assists != null); if (rows.length < NEED) return null;
+  const X = rows.map((r) => terms(r.s, r.rank, r.kills, r.assists)), y = rows.map((r) => r.delta - JUMP * Math.sign(r.delta)); let w;
+  for (let t = 0; t < 40; t++) {
+    const g = X.map((x, i) => (w ? Math.min(1, 4 / Math.max(Math.abs(y[i] - dot(x, w)), 1e-9)) : 1));
+    w = solve(X[0].map((_, a) => X[0].map((__, b) => X.reduce((n, x, i) => n + g[i] * x[a] * x[b], a === b ? 1e-3 : 0))), X[0].map((_, a) => X.reduce((n, x, i) => n + g[i] * x[a] * y[i], 0)));
+  }
+  const exact = (s, rank, k, a) => { const z = dot(terms(s, rank, k, a), w); return z + JUMP * (z < 0 ? -1 : 1); }, at = (...q) => Math.round(exact(...q)), off = rows.map((r) => Math.abs(at(r.s, r.rank, r.kills, r.assists) - r.delta)).sort((a, b) => a - b);
+  return { at, exact, rows, per: w[4], off: off[off.length >> 1], hit: rows.filter((r) => at(r.s, r.rank, r.kills, r.assists) > 0 === r.delta > 0).length / rows.length, lo: Math.floor(Math.min(...rows.map((r) => r.s)) / 10) * 10, hi: Math.ceil(Math.max(...rows.map((r) => r.s)) / 10) * 10 };
+}
+// 그 칸과 같은 기록(near: 한 칸 옆까지)
+export const same = (rows, rank, k, a, near = 0) => rows.filter((r) => Math.abs(r.rank - rank) <= near && Math.abs(Math.min(r.kills, TOP.kills) - k) <= near && Math.abs(Math.min(r.assists, TOP.assists) - a) <= near);
 
 // 동 티어 비교 [이름, 판 기록의 사람 → 값, 낮을수록 좋음]. 순서는 web/src/level.js의 avg와 같다
 export const METRICS = [['순위', (p) => p.r, true], ['킬', (p) => p.k], ['딜량', (p) => p.dm], ['어시스트', (p) => p.as], ['기절시킴', (p) => p.kn], ['헤드샷 킬', (p) => p.hs], ['부활', (p) => p.rv], ['생존', (p) => p.sv], ['최장 킬', (p) => p.lk ?? 0]];

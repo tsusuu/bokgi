@@ -40,7 +40,7 @@ ol, ul { list-style: none; }
 .map canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; } .map canvas.tool { cursor: crosshair; }
 .left { grid-area: left; align-self: start; max-height: 100%; display: flex; flex-direction: column; }
 .event { flex: none; display: grid; grid-template-columns: 58px 1fr; } button.back { border-radius: 0; } .event .back { background: var(--y); color: #111820; display: grid; place-content: center; justify-items: center; font-size: 14px; font-weight: 700; text-decoration: none; } .event .back b { font: 700 26px/.8 var(--num); }
-.event div { position: relative; background: var(--b); padding: 7px 12px; min-width: 0; } .event .save { position: absolute; right: 8px; bottom: 7px; padding: 4px 9px; font-size: 13px; font-weight: 700; background: rgb(0 0 0 / .3); } .event small { display: block; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .event h1 { font-size: 20px; line-height: 1.25; color: var(--y); }
+.event div { position: relative; background: var(--b); padding: 7px 12px; min-width: 0; } .event .save { position: absolute; right: 8px; bottom: 7px; padding: 4px 9px; font-size: 13px; font-weight: 700; background: rgb(0 0 0 / .3); } .event .save + .share { right: 82px; } .event small { display: block; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .event h1 { font-size: 20px; line-height: 1.25; color: var(--y); }
 .thead, .teams .tm { display: grid; grid-template-columns: 22px minmax(0, 1fr) 56px 27px 25px 25px 25px; gap: 4px; align-items: center; width: 100%; padding: 0 8px 0 4px; border-left: 4px solid transparent; text-align: center; }
 .thead { flex: none; background: var(--b); margin-top: 4px; font-size: 13px; font-weight: 600; height: 22px; } .thead span:nth-child(2) { text-align: left; }
 .teams { background: var(--k); display: flex; flex-direction: column; overflow: hidden auto; min-height: 0; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .35) transparent; } .teams button { flex: none; height: 23px; border-left-color: var(--c); font: 600 15px/1 var(--num); }
@@ -62,13 +62,18 @@ ol, ul { list-style: none; }
 .squad span { grid-row: 1 / 3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } .squad b { grid-area: 1 / 3 / 3 / 4; text-align: right; font: 600 16px/1 var(--num); } .squad .down b, .squad .dead b { font: 600 13px/1 'Pretendard Variable', 'IBM Plex Sans KR', sans-serif; } .squad .boost { grid-area: 1 / 2; height: 3px; overflow: hidden; } .boost i { display: block; height: 100%; background: var(--ours); } .squad .hp { grid-area: 2 / 2; }
 .hp { height: 8px; background: rgb(255 255 255 / .18); overflow: hidden; } .hp i { display: block; height: 100%; background: var(--ink); }
 .squad .low i { background: #ff5340; } .squad .down i { background: repeating-linear-gradient(45deg, #ff5340 0 3px, transparent 3px 6px); } .squad .down b { color: #ff8163; } .squad .dead { opacity: .45; }
+/* 고른 선수의 장비: 왼쪽 팀 목록 아래 빈 칸. 팀 목록이 길면 목록이 줄어들며 스크롤된다 */
+@media (min-width: 761px) { .left { align-self: stretch; } .left .teams { flex: 0 1 auto; } .left .card { flex: none; width: 100%; margin-top: auto; border-top: 10px solid transparent; background-clip: padding-box; } }
 .card { grid-area: mid; place-self: end start; width: 236px; max-width: 100%; background: var(--panel); border-left: 4px solid var(--b); padding: 8px 12px; font-size: 13.5px; }
 .card h3 { font-size: 14px; display: flex; justify-content: space-between; } .card p { margin-top: 5px; }
 .gun { display: grid; grid-template-columns: 1fr 134px; align-items: center; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); } .gun > b { font-size: 14px; } .gun > img { width: 134px; height: 38px; object-fit: cover; margin: -2px 0; filter: brightness(0) invert(.93); } .gun > i { display: none; }
 .parts { grid-column: 1 / 3; display: flex; gap: 6px; margin-top: 3px; }
 .parts img, .parts i, .kit img, .kit i { display: block; width: 34px; height: 34px; padding: 3px; margin: 0; border-radius: 4px; background: #c3ceca; color: #1d2420; font: 600 13px/28px 'Pretendard Variable', 'IBM Plex Sans KR', sans-serif; text-align: center; }
+.parts i.word, .kit i.word { width: auto; min-width: 34px; padding: 3px 6px; font-size: 12.5px; line-height: 28px; white-space: nowrap; } .kit i.word { min-width: 25px; line-height: 19px; font-size: 11.5px; }
 .kit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); } .kit b { width: 34px; font-weight: 500; color: var(--dim); } .kit span { display: flex; align-items: center; gap: 4px; font: 600 16px/1 var(--num); } .kit img, .kit i { width: 25px; height: 25px; font-size: 12px; line-height: 19px; }
-.film { grid-area: mid; place-self: end; width: min(60%, 520px); background: #000; overflow: hidden; } .film video, .film iframe { display: block; width: 100%; border: 0; } .film iframe { aspect-ratio: 16 / 9; }
+.film { grid-area: mid; place-self: end; width: min(60%, 520px); background: #000; overflow: hidden; position: relative; z-index: 4; box-shadow: 0 6px 24px rgb(0 0 0 / .5); }
+.film-bar { display: flex; justify-content: space-between; align-items: center; height: 24px; padding: 0 2px 0 8px; background: var(--b); font-size: 13px; font-weight: 600; cursor: move; user-select: none; -webkit-user-select: none; touch-action: none; } .film-bar button { width: 24px; height: 24px; } .film-bar button:hover { background: rgb(0 0 0 / .25); }
+.film-size { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--y) 50%); opacity: .8; } .film.moving iframe, .film.moving video { pointer-events: none; } .film video, .film iframe { display: block; width: 100%; border: 0; } .film iframe { aspect-ratio: 16 / 9; }
 .side { grid-area: side; align-self: start; max-height: 100%; display: flex; flex-direction: column; background: var(--panel); } .side.shut .pane { display: none; }
 .tabs { flex: none; display: flex; background: var(--b); font-size: 14px; font-weight: 600; } .tabs button { flex: 1 0 auto; padding: 7px 6px; text-align: center; white-space: nowrap; }
 .tabs button[aria-selected=true] { background: var(--y); color: #111820; }
@@ -87,10 +92,13 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
 .lanes { width: 100%; display: block; margin: 8px 0 2px; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: pan-y; } .lanes text { font-size: 12.5px; fill: var(--dim); } .lanes .g { font-weight: 600; } .lanes .bg { fill: rgb(255 255 255 / .08); } .lanes .dn { fill: url(#hatch); }
 .lanes .w { font-size: 12px; font-weight: 600; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: rgb(10 14 20 / .75); stroke-width: 2.5px; } .lanes .n { font-size: 12px; font-weight: 600; fill: #fff; text-anchor: middle; } .lanes .hit { fill: #fff; } .lanes .x { font-size: 11.5px; text-anchor: middle; } .lanes .ax { stroke: rgb(255 255 255 / .12); } .lanes .now { stroke: #fff; stroke-width: 1.5; }
 .bar { height: 8px; background: var(--raise); border-radius: 2px; } .bar i { display: block; height: 100%; background: var(--ours); border-radius: 2px; }
+.feed { max-height: 260px; overflow-y: auto; margin: 6px 0; scrollbar-width: thin; } .feed .row { font-size: 13px; padding: 4px 8px; }
 .link { display: flex; gap: 8px; margin-bottom: 12px; } .link input { flex: 1; min-width: 0; background: rgb(0 0 0 / .35); border: 1px solid var(--line); padding: 6px 10px; }
 .time { grid-area: time; background: var(--k); padding: 8px 14px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; }
 .play { display: grid; gap: 6px; } .play output { display: none; } .play .btn { min-width: 58px; text-align: center; }
 .time canvas { width: 100%; height: 80px; display: block; touch-action: none; cursor: ew-resize; }
+.menu { position: fixed; z-index: 9; min-width: 190px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 8px 24px rgb(0 0 0 / .4); font-size: 14px; }
+.menu button { display: block; width: 100%; padding: 8px 12px; border-radius: 5px; } .menu button:hover, .menu button:focus-visible { background: var(--raise); outline: 0; } .menu button:disabled { color: var(--dim); cursor: wait; }
 .toast { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); background: var(--ink); color: var(--field); padding: 9px 16px; border-radius: 6px; z-index: 9; }
 
 @media (max-width: 1180px) { .game-view { grid-template-columns: 290px minmax(0, 1fr) 320px; gap: 8px; } .thead, .teams .tm { grid-template-columns: 20px minmax(0, 1fr) 54px 24px 22px 22px 22px; gap: 3px; padding-right: 5px; } .teams .pl { grid-template-columns: minmax(0, 1fr) 54px 24px 22px 22px 22px; gap: 3px; padding-right: 5px; } .vs { flex-direction: column; gap: 4px; } .squad button { grid-template-columns: 74px 1fr 30px; } .tabs button { padding: 9px 3px; font-size: 13.5px; } .clk { font-size: 13px; padding: 5px 9px; gap: 6px; } .clk b { font-size: 20px; } }
@@ -102,7 +110,7 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
   .left:not(.all) .teams .over { display: none; } .more-teams { display: block; flex: none; background: var(--b); text-align: center; font-size: 13px; font-weight: 600; padding: 7px 4px; }
   .vs { display: none; } .clk { grid-area: map; margin: 8px; padding: 3px 10px; }
   .tools { grid-area: map; align-self: end; justify-self: stretch; flex-wrap: nowrap; overflow-x: auto; padding: 0 8px 8px; scrollbar-width: none; } .tools .btn { flex: none; }
-  .card, .film { grid-area: map; margin: 0 8px 48px; } .card { justify-self: end; width: calc(100% - 268px); padding: 8px 10px; z-index: 2; } .card .more { display: none; }
+  .card, .film { grid-area: map; margin: 0 8px 48px; } .film-bar { cursor: default; } .film-size { display: none; } .card { justify-self: end; width: calc(100% - 268px); padding: 8px 10px; z-index: 2; } .card .more { display: none; }
   .squad { grid-template-columns: repeat(2, minmax(0, 1fr)); } .squad button { grid-template-columns: 62px 1fr 28px; }
   .game-view > .time { grid-template-columns: 100%; position: sticky; top: 0; z-index: 3; gap: 6px; padding: 6px 10px; background: #0b1018; } .play { display: flex; align-items: center; } .play output { display: block; font: 700 22px/1 var(--num); min-width: 52px; } .play .btn { flex: 1; } .time canvas { height: 84px; }
   .wide { display: none; } .side { max-height: none; background: none; } .pane { overflow: visible; }
@@ -121,14 +129,21 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
 @keyframes blink { 0% { opacity: 0; } 25% { opacity: .6; } 50% { opacity: 0; } 75%, 100% { opacity: 1; } }
 
 /* 점수 기준표 */
-.rp header h1 { flex: 1; } .rp header select { background: var(--raise); border: 0; border-radius: 6px; padding: 7px 10px; }
+.rp header { flex-wrap: wrap; } .rp header h1 { flex: 1; white-space: nowrap; } .rp header select { background: var(--raise); border: 0; border-radius: 6px; padding: 7px 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.rp ul.cuts li { padding: 3px 0; } .chips .btn[aria-pressed=true] small { color: inherit; opacity: .7; }
+.chips .full { align-self: center; margin-left: 6px; font-size: .9em; }
+.rp .set { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; } .rp .set input { flex: 1; } .rp .set output { min-width: 11em; text-align: right; font-weight: 600; }
+.heatbox { overflow-x: auto; margin-top: 16px; } .heat { border-collapse: separate; border-spacing: 2px; width: 100%; font-variant-numeric: tabular-nums; }
+.heat th { color: var(--dim); font-weight: 500; font-size: 12px; white-space: nowrap; padding: 2px; } .heat thead th { text-align: center; } .heat thead tr:first-child th { color: var(--ink); font-size: 14px; } .heat td { padding: 0; } .heat th, .heat td { border: 0; }
+.heat th:nth-child(5n+2), .heat td:nth-child(5n+2) { padding-left: 10px; } .heat thead tr:first-child > * { padding-left: 2px; }
+.heat button { display: block; width: 100%; min-width: 34px; height: 24px; border-radius: 3px; font-size: 12.5px; font-weight: 600; text-align: center; color: var(--ink); background: color-mix(in srgb, var(--c) var(--v), var(--panel)); text-shadow: 0 1px 2px rgb(0 0 0 / .55); }
+.heat button.guess { opacity: .55; } .heat button[aria-pressed=true] { outline: 2px solid var(--ours); opacity: 1; }
+.rpline svg { width: 100%; height: auto; display: block; } .rpline text { fill: var(--dim); font-size: 12px; } .rpline .rule { stroke: var(--line); stroke-width: .6; } .rpline .zero { stroke: var(--dim); stroke-width: 1; } .rpline .tier { stroke: var(--line); stroke-dasharray: 3 3; }
+.rpline polyline { fill: none; stroke-width: 2.5; } .rpline polyline.up { stroke: var(--good); } .rpline polyline.down { stroke: var(--foe); } .rpline circle { opacity: .75; } .rpline circle.up { fill: var(--good); } .rpline circle.down { fill: var(--foe); } .rpline .now { stroke: var(--ours); stroke-width: 1.5; }
 .rpgrid { border-collapse: collapse; width: 100%; max-width: 720px; }
 .rpgrid th, .rpgrid td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .rpgrid thead th { color: var(--dim); font-weight: 500; font-size: 14px; } .rpgrid tbody th { text-align: left; font-weight: 600; }
-.rpgrid td { font-weight: 600; } .rpgrid td small { font-weight: 400; color: var(--dim); font-size: 13px; }
-.rpgrid.cmp tr[aria-current=true] { background: var(--raise); } .rpgrid.cmp th button { color: var(--ours); text-decoration: underline; text-underline-offset: 3px; }
+.rpgrid td { font-weight: 600; }
 .rp .note { margin-top: 22px; font-size: 14px; }
 @media (max-width: 640px) { .rpgrid.cmp { display: block; overflow-x: auto; } .rpgrid th, .rpgrid td { padding: 6px 6px; font-size: 14px; } }
 
@@ -143,3 +158,4 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
 body.drop::after { content: '놓아서 열기'; position: fixed; inset: 10px; z-index: 99; display: grid; place-items: center; border: 3px dashed var(--ours); background: rgb(9 13 20 / .6); font-size: 24px; font-weight: 700; pointer-events: none; }
 .doc p, .doc li { margin: 6px 0; line-height: 1.7; } .doc ul { list-style: disc; padding-left: 1.3em; } .doc h2 { color: var(--ink); font-size: 16px; font-weight: 600; } .doc table { min-width: 560px; } .doc th, .doc td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; } .doc a, .settings a:not(.btn) { color: var(--ours); }
 .newer { position: fixed; z-index: 90; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--ours); border-radius: 8px; background: rgb(9 13 20 / .95); font-weight: 600; }
+.settings select { min-height: 36px; padding: 0 10px; background: var(--raise); color: inherit; border: 1px solid var(--line); border-radius: 6px; } .settings .chips { margin: 6px 0 14px; }

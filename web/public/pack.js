@@ -4,9 +4,10 @@ import { WEAPONS, USE } from './names.js';
 
 // 묶음 형식이 바뀌면 올린다. 배그에 기록이 남아 있는 판은 웹이 새 형식으로 다시 읽는다(index.js의 Store)
 export const PACK = 3;
-const ATTACH = [[/Upper_(DotSight|Holosight)/, '도트·홀로'], [/Upper_Aimpoint/, '2배율'], [/Upper_Scope3x/, '3배율'], [/Upper_ACOG/, '4배율'], [/Upper_DualOptic/, '4배율 겸용'], [/Upper_Scope6x/, '6배율'], [/Upper_CQBSS/, '8배율'], [/Upper_PM2/, '15배율'], [/Upper_Thermal/, '열화상'],
-  [/Muzzle_Suppressor/, '소음기'], [/Muzzle_Compensator/, '보정기'], [/Muzzle_FlashHider/, '소염기'], [/Muzzle_Choke/, '초크'], [/Muzzle_AR_MuzzleBrake/, '머즐 브레이크'], [/Lower_TiltedGrip/, '틸티드 그립'], [/Stock_UZI/, '개머리판'], [/Muzzle_Duckbill/, '덕빌'], [/Lower_Foregrip/, '수직 손잡이'], [/Lower_AngledForeGrip/, '앵글 손잡이'], [/Lower_HalfGrip/, '하프 그립'], [/Lower_ThumbGrip/, '엄지 그립'], [/Lower_LightweightForeGrip/, '라이트 그립'], [/Lower_LaserPointer/, '레이저'],
-  [/Magazine_ExtendedQuickDraw/, '대용량 퀵드로우'], [/Magazine_Extended/, '대용량 탄창'], [/Magazine_QuickDraw/, '퀵드로우'], [/CheekPad/, '칙패드'], [/Stock_AR_Composite/, '전술 개머리판'], [/Stock_AR_Heavy/, '헤비 개머리판'], [/BulletLoops/, '탄띠']];
+// 부착물 이름은 배그 한국어판 명칭(패치 노트 기준)
+const ATTACH = [[/Upper_DotSight/, '레드 도트 사이트'], [/Upper_Holosight/, '홀로그램 조준기'], [/SideRail_DotSight/, '캔티드 사이트'], [/Upper_Aimpoint/, '2배율 스코프'], [/Upper_Scope3x/, '3배율 스코프'], [/Upper_ACOG/, '4배율 스코프'], [/Upper_DualOptic|Hybrid/, '하이브리드 스코프'], [/Upper_Scope6x/, '6배율 스코프'], [/Upper_CQBSS/, '8배율 스코프'], [/Upper_PM2/, '15배율 스코프'], [/Upper_Thermal/, '열화상 스코프'],
+  [/Muzzle_Suppressor/, '소음기'], [/Muzzle_Compensator/, '보정기'], [/Muzzle_FlashHider/, '소염기'], [/Muzzle_Choke/, '초크'], [/MuzzleBrake/, '제동기'], [/Lower_TiltedGrip/, '틸티드 그립'], [/Stock_UZI/, '개머리판'], [/Muzzle_Duckbill/, '덕빌'], [/Lower_Foregrip/, '수직 손잡이'], [/Lower_AngledForeGrip/, '앵글 손잡이'], [/Lower_HalfGrip/, '하프 그립'], [/Lower_ThumbGrip/, '엄지 그립'], [/Lower_LightweightForeGrip/, '라이트 그립'], [/Lower_LaserPointer/, '레이저 사이트'],
+  [/Magazine_ExtendedQuickDraw/, '대용량 퀵드로우 탄창'], [/Magazine_Extended/, '대용량 탄창'], [/Magazine_QuickDraw/, '퀵드로우 탄창'], [/CheekPad/, '칙패드'], [/Stock_AR_Composite/, '전술 개머리판'], [/Stock_AR_Heavy|HeavyStock/, '중량형 개머리판'], [/BulletLoops/, '탄띠']];
 const CARS = [[/Dacia/, '다시아'], [/UAZ/, 'UAZ'], [/Buggy/, '버기'], [/Mirado/, '미라도'], [/PickupTruck/, '픽업트럭'], [/Porter/, '포터'], [/CoupeRB/, '쿠페 RB'], [/PonyCoupe/, '포니 쿠페'], [/Motorbike|Motorcycle/, '오토바이'], [/Motorglider/, '글라이더'], [/BRDM/, 'BRDM'], [/Boat|PG117/, '보트'], [/AquaRail/, '아쿠아레일'], [/Niva/, '지마'], [/Van|Rony/, '밴'], [/Tukshai/, '툭샤이'], [/Scooter/, '스쿠터'], [/ATV/, 'ATV'], [/Dirtbike/, '더트바이크'], [/Blanc/, '블랑'], [/Pillar/, '필러'], [/Bicycle|MountainBike/, '자전거'], [/Emergency/, '비상 호출']];
 // 물건·총·탈것 이름. 모르는 것은 원래 이름에서 앞뒤만 뗀다
 export function label(id) {
