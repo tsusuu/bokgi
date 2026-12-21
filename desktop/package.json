@@ -1,0 +1,86 @@
+{
+  "name": "bokgi",
+  "productName": "Bokgi",
+  "version": "1.1.0",
+  "description": "배그 상세 전적 보기",
+  "author": "Devsworker",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "dist": "electron-builder --publish never",
+    "smoke": "node smoke.mjs"
+  },
+  "build": {
+    "appId": "com.devsworker.bokgi",
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "file.cjs"
+    ],
+    "extraResources": [
+      {
+        "from": "../web/public",
+        "to": "web",
+        "filter": [
+          "**/*",
+          "!maps/*_s.webp"
+        ]
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": "bokgi",
+        "name": "배그 상세 전적",
+        "role": "Viewer"
+      }
+    ],
+    "electronLanguages": [
+      "ko",
+      "en",
+      "en-US"
+    ],
+    "icon": "icon.png",
+    "mac": {
+      "target": {
+        "target": "dmg",
+        "arch": "arm64"
+      },
+      "identity": "-",
+      "category": "public.app-category.utilities",
+      "artifactName": "bokgi-mac-${version}.${ext}",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "CFBundleDisplayName": "배그 복기"
+      }
+    },
+    "win": {
+      "target": {
+        "target": "nsis",
+        "arch": "x64"
+      },
+      "executableName": "bokgi"
+    },
+    "nsis": {
+      "artifactName": "bokgi-windows-${version}.${ext}",
+      "shortcutName": "배그 복기",
+      "uninstallDisplayName": "배그 복기"
+    },
+    "toolsets": {
+      "nsis": "1.2.1"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "tsusuu",
+      "repo": "bokgi"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

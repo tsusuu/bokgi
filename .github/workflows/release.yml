@@ -1,0 +1,34 @@
+# v1.2.3 태그를 올리면 윈도우·맥 설치 파일을 만들어 켜 보고, 둘 다 되면 새 버전으로 올린다
+name: release
+on: { push: { tags: ['v*'] } }
+permissions: { contents: write }
+env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "배그 복기 ${GITHUB_REF_NAME#v}" --notes "윈도우는 .exe, 맥(M1 이후)은 .dmg"
+  build:
+    needs: draft
+    strategy: { matrix: { include: [{ os: windows-latest, exe: dist/win-unpacked/bokgi.exe }, { os: macos-latest, exe: dist/mac-arm64/Bokgi.app/Contents/MacOS/Bokgi }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults: { run: { shell: bash, working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: desktop/package-lock.json }
+      - run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist
+      - run: npm run smoke -- "${{ matrix.exe }}"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'smoke-${{ runner.os }}', path: desktop/smoke-*.png, retention-days: 3 }
+      - run: gh release upload "$GITHUB_REF_NAME" dist/bokgi-*.* dist/latest*.yml --clobber
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
