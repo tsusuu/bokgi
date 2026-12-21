@@ -2,7 +2,7 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, session, shell } = require('electron');
 const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url'), { parse } = require('./file.cjs');
 const WEB = app.isPackaged ? path.join(process.resourcesPath, 'web') : path.join(__dirname, '../web/public'), HOME = 'app://bokgi/index.html';
-const SITE = (!app.isPackaged && process.env.BOKGI_SITE) || 'https://pubg-review.devsworker.workers.dev', RELEASES = 'https://github.com/tsusuu/bokgi/releases/latest';
+const SITE = (!app.isPackaged && process.env.BOKGI_SITE) || 'https://pubg-review.devsworker.workers.dev';
 // 웹에서 새 화면을 받아 쓴다. 화면이 이 앱에 없는 기능을 부르게 되면 SHELL과 web/src/index.js의 SHELL을 함께 올린다
 const SHELL = 1, SCREEN = ['index.html', 'style.css', 'app.js', 'review.js', 'tube.js', 'rp.js', 'find.js', 'pack.js', 'stream.js', 'names.js'];
 // 화면이 부르는 바깥 주소. 검색은 우리 서버로, 판 기록은 배그에서 바로 받는다(키도 횟수 제한도 없다)
@@ -35,16 +35,45 @@ async function refresh() {
   };
   await Promise.race([get().catch(() => {}), new Promise((ok) => setTimeout(ok, 2500))]);
 }
-// 앱 자체의 새 버전. 윈도우는 받아서 갈아 끼우고, 맥은 서명이 없어 스스로 바꿀 수 없으므로 받는 곳을 연다
+// 앱 자체의 새 버전. 미리 받아 두고 다시 시작할 때(또는 끌 때) 바꾼다. 진행 상황은 설정창이 보여 준다
 function updates() {
-  const { autoUpdater } = require('electron-updater'), mac = process.platform === 'darwin', ask = async (message, yes) => (await dialog.showMessageBox({ message, buttons: [yes, '나중에'], defaultId: 0, cancelId: 1 })).response === 0;
+  const { autoUpdater } = require('electron-updater'), mac = process.platform === 'darwin';
+  let now = null, swap = null, busy = null; // now: { next, percent | ready | failed }
+  const tell = (x) => { now = x; for (const w of BrowserWindow.getAllWindows()) w.webContents.send('update', x); return x; };
+  const install = () => { if (!now?.ready) return; if (mac) { app.relaunch(); app.quit(); } else autoUpdater.quitAndInstall(true, true); };
+  const ready = (next) => tell({ next, ready: true }); // 화면이 다시 시작 띠를 띄운다
   autoUpdater.logger = null; autoUpdater.autoDownload = !mac;
-  autoUpdater.on('error', () => {});
-  if (mac) autoUpdater.on('update-available', async (i) => { if (await ask(`새 버전 ${i.version}`, '다운로드')) shell.openExternal(RELEASES); });
-  autoUpdater.on('update-downloaded', async (i) => { if (await ask(`새 버전 ${i.version}`, '다시 시작')) autoUpdater.quitAndInstall(true, true); });
-  autoUpdater.checkForUpdates().catch(() => {});
-  // quiet: 결과를 설정창이 보여 준다. 새 버전이 있으면 위의 창이 뜬다
-  return async (quiet) => { const r = await autoUpdater.checkForUpdates().catch(() => null); if (quiet !== true && !r?.isUpdateAvailable) dialog.showMessageBox({ message: r ? `최신 버전 (${app.getVersion()})` : '업데이트 확인 실패' }); return r && { next: r.isUpdateAvailable ? r.updateInfo.version : null }; };
+  autoUpdater.on('error', () => { if (now?.next && !now.ready) tell({ next: now.next, failed: '업데이트 실패, 다시' }); });
+  autoUpdater.on('download-progress', (p) => tell({ next: now?.next ?? '', percent: Math.floor(p.percent) }));
+  autoUpdater.on('update-downloaded', (i) => ready(i.version));
+  if (mac) app.on('will-quit', () => { try { swap?.(); } catch { /* 옛 버전 그대로. 다음에 켤 때 다시 받는다 */ } });
+  const look = async () => {
+    const r = await autoUpdater.checkForUpdates().catch(() => null), next = r?.isUpdateAvailable ? r.updateInfo.version : null;
+    if (!next) return r && { next };
+    if (now?.ready) return now;
+    tell({ next, percent: 0 });
+    if (mac) fetchMac(autoUpdater.updateInfoAndProvider.provider.resolveFiles(r.updateInfo)[0], (percent) => tell({ next, percent })).then((f) => { swap = f; ready(next); }, (e) => tell({ next, failed: e.where ? '앱을 응용 프로그램 폴더로 옮긴 뒤 다시' : '업데이트 실패, 다시' }));
+    return now;
+  };
+  const check = () => (now && !now.failed ? Promise.resolve(now) : busy ??= look().finally(() => { busy = null; }));
+  check();
+  return { check, install };
+}
+// 맥의 기본 업데이트 기능은 유료 서명이 있어야 돌아서, 설치 파일을 받아 앱 폴더를 직접 바꾼다. 돌려주는 함수를 부르면 바뀐다
+async function fetchMac({ url, info }, percent) {
+  const bundle = path.resolve(process.execPath, '../../..'), dir = path.join(app.getPath('userData'), 'update'), dmg = path.join(dir, 'new.dmg'), disk = path.join(dir, 'disk'), fresh = path.join(dir, 'new.app');
+  const run = (cmd, ...args) => require('node:util').promisify(require('node:child_process').execFile)(cmd, args);
+  try { if (bundle.includes('/AppTranslocation/')) throw 0; fs.accessSync(path.dirname(bundle), fs.constants.W_OK); fs.accessSync(bundle, fs.constants.W_OK); } catch { throw Object.assign(new Error('where'), { where: true }); }
+  await run('/usr/bin/hdiutil', 'detach', '-force', disk).catch(() => {}); // 지난번에 중간에 꺼졌을 때
+  fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(disk, { recursive: true });
+  const r = await net.fetch(String(url)), hash = require('node:crypto').createHash('sha512'); let got = 0, last = 0;
+  if (!r.ok) throw new Error(String(r.status));
+  await require('node:stream/promises').pipeline(r.body, async function* (parts) { for await (const b of parts) { hash.update(b); got += b.length; const p = Math.floor((got / info.size) * 100); if (p > last) percent(last = p); yield b; } }, fs.createWriteStream(dmg));
+  if (hash.digest('base64') !== info.sha512) throw new Error('sha512');
+  await run('/usr/bin/hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', disk, dmg);
+  try { await run('/usr/bin/ditto', path.join(disk, 'Bokgi.app'), fresh); } finally { await run('/usr/bin/hdiutil', 'detach', '-force', disk).catch(() => {}); }
+  fs.rmSync(dmg);
+  return () => { const old = path.join(dir, 'old.app'); fs.renameSync(bundle, old); try { fs.renameSync(fresh, bundle); } catch (e) { fs.renameSync(old, bundle); throw e; } };
 }
 
 function openFile(file, from) {
@@ -101,11 +130,11 @@ else {
     // 유튜브는 어느 앱이 띄우는지 알려야 재생해 준다
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/embed/*'] }, (d, done) => done({ requestHeaders: { ...d.requestHeaders, Referer: 'https://com.devsworker.bokgi/' } }));
     session.defaultSession.setPermissionRequestHandler((_, what, done) => done(what === 'fullscreen'));
-    const mac = process.platform === 'darwin', check = app.isPackaged && !process.env.CI ? updates() : null;
-    ipcMain.handle('version', () => app.getVersion()); ipcMain.handle('update', () => check?.(true) ?? null);
+    const mac = process.platform === 'darwin', up = app.isPackaged && !process.env.CI ? updates() : null;
+    ipcMain.handle('version', () => app.getVersion()); ipcMain.handle('update', () => up?.check() ?? null); ipcMain.handle('install', () => up?.install());
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       ...(mac ? [{ role: 'appMenu' }] : []),
-      { label: '파일', submenu: [{ label: '열기…', accelerator: 'CmdOrCtrl+O', click: (_, w) => choose(w) }, ...(mac ? [{ label: '최근 항목', role: 'recentDocuments', submenu: [{ label: '지우기', role: 'clearRecentDocuments' }] }] : []), { type: 'separator' }, ...(check ? [{ label: `업데이트 확인 (${app.getVersion()})`, click: () => check() }] : []), { label: '닫기', role: 'close' }] },
+      { label: '파일', submenu: [{ label: '열기…', accelerator: 'CmdOrCtrl+O', click: (_, w) => choose(w) }, ...(mac ? [{ label: '최근 항목', role: 'recentDocuments', submenu: [{ label: '지우기', role: 'clearRecentDocuments' }] }] : []), { type: 'separator' }, { label: '닫기', role: 'close' }] },
       { label: '편집', submenu: [{ label: '복사', role: 'copy' }, { label: '붙여넣기', role: 'paste' }, { label: '모두 선택', role: 'selectAll' }] },
       { label: '보기', submenu: [{ label: '확대', role: 'zoomIn' }, { label: '축소', role: 'zoomOut' }, { label: '원래 크기', role: 'resetZoom' }, { type: 'separator' }, { label: '전체 화면', role: 'togglefullscreen' }] },
     ]));

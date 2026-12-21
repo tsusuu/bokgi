@@ -75,3 +75,20 @@ jobs:
           while (Get-Process bokgi -ErrorAction Ignore) { if ((Get-Date) -gt $end) { throw 'not closed' }; Get-Process bokgi -ErrorAction Ignore | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 1 }
           while ((Get-Item $exe -ErrorAction Ignore).VersionInfo.ProductVersion -notlike "$new*") { if ((Get-Date) -gt $end) { throw "still $((Get-Item $exe).VersionInfo.ProductVersion)" }; Start-Sleep 2 }
           "$old -> $new"
+  # 맥도 바로 앞 버전이 새 버전을 받아 끄면서 바뀌는지. 1.3.1부터 스스로 바뀐다
+  update-mac:
+    needs: publish
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults: { run: { shell: bash, working-directory: . } }
+    steps:
+      - run: |
+          new=${GITHUB_REF_NAME#v}; app=/Applications/Bokgi.app
+          old=$(gh release list --exclude-drafts --json tagName -q '.[].tagName' | grep -vx "$GITHUB_REF_NAME" | head -1)
+          [ "$(printf '%s\n' v1.3.1 "$old" | sort -V | head -1)" = v1.3.1 ] || { echo "$old: 스스로 바뀌지 않는 버전"; exit 0; }
+          gh release download "$old" --pattern '*.dmg' --dir dist
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/old dist/*.dmg; ditto /tmp/old/Bokgi.app "$app"; hdiutil detach /tmp/old
+          CI= "$app/Contents/MacOS/Bokgi" & pid=$!
+          for i in $(seq 120); do ls -d "$HOME/Library/Application Support"/*/update/new.app >/dev/null 2>&1 && break; sleep 2; done
+          sleep 15; kill $pid; wait $pid || true
+          now=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist"); echo "$old -> $now"; [ "$now" = "$new" ]

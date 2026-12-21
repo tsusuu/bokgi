@@ -69,18 +69,30 @@ const full = () => (document.fullscreenElement ? document.exitFullscreen() : doc
 const fullButton = () => document.fullscreenEnabled && h('button.btn.wide', { 'data-full': 1, onclick: full }, document.fullscreenElement ? '전체화면 해제' : '전체화면');
 document.addEventListener('fullscreenchange', () => { for (const b of document.querySelectorAll('[data-full]')) b.textContent = document.fullscreenElement ? '전체화면 해제' : '전체화면'; });
 document.documentElement.style.setProperty('--ui', ui());
+let updated = () => {}; // 설정창이 열려 있으면 업데이트 진행 상황을 그린다
+DESK?.onUpdate?.((s) => {
+  updated(s);
+  if (!s.ready || document.querySelector('.newer')) return;
+  const bar = h('.newer', { role: 'status' }, `새 버전 ${s.next}`, h('button.btn', { onclick: () => DESK.install() }, '다시 시작'), h('button.btn', { onclick: () => bar.remove() }, '나중에'));
+  document.body.append(bar);
+});
 function settings() {
   const show = () => { bar.value = Math.round(ui() * 100); out.textContent = `${bar.value}%`; };
   const bar = h('input', { type: 'range', id: 'ui', min: 70, max: 150, step: 5, oninput: () => { setUi(bar.value / 100); show(); } }), out = h('output', { for: 'ui' });
   const ver = h('b', {}, ''), up = h('button.btn', { onclick: async () => {
-    up.disabled = true; up.textContent = '확인 중';
-    const r = await DESK.update(); up.disabled = false; up.textContent = !r ? '확인 실패, 다시' : r.next ? `새 버전 ${r.next}` : '최신 버전';
+    if (up.dataset.ready) return DESK.install();
+    up.disabled = true; up.textContent = '확인 중'; updated(await DESK.update());
   } }, '업데이트 확인');
+  updated = (s) => { // 앱이 보내는 진행 상황
+    up.disabled = s?.percent != null; up.dataset.ready = s?.ready ? 1 : '';
+    up.textContent = !s ? '확인 실패, 다시' : s.ready ? `${s.next} 업데이트하고 다시 시작` : s.failed ?? (s.percent != null ? `${s.next} 받는 중 ${s.percent}%` : s.next ? `새 버전 ${s.next}` : '최신 버전');
+  };
   const box = h('dialog.settings', { 'aria-label': '설정', onclose: () => box.remove(), onclick: (e) => { if (e.target === box) box.close(); } }, h('div', {}, h('header', {}, h('h2', {}, '설정'), h('button.btn', { onclick: () => box.close() }, '닫기')),
     h('label', { for: 'ui' }, 'UI 배율'), h('.set', {}, bar, out, h('button.btn', { onclick: () => { setUi(1); show(); } }, '기본값')), fullButton(),
-    DESK && h('.set.line', {}, h('span', {}, '버전 ', ver), DESK.update ? up : h('a.btn', { href: 'https://github.com/tsusuu/bokgi/releases/latest', target: '_blank', rel: 'noreferrer' }, '최신 버전')),
+    DESK && h('.set.line', {}, h('span', {}, '버전 ', ver), DESK.update ? up : h('span', {}, '앱을 다시 켜면 업데이트')),
     h('a', { href: `${DESK ? 'https://pubg-review.devsworker.workers.dev' : ''}/privacy`, target: '_blank', rel: 'noreferrer' }, '개인정보 처리방침')));
   DESK?.version?.().then((v) => { ver.textContent = v; });
+  if (DESK?.install) up.click(); // 1.3.0은 확인할 때마다 창이 떠서 직접 누를 때만
   show(); document.body.append(box); box.showModal();
 }
 // ── 끌어다 놓기: 영상 파일과 유튜브 링크는 보고 있는 매치의 VOD로, .bokgi는 앱(desktop/preload.cjs)이 받아 연다 ──
