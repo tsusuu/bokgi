@@ -156,9 +156,37 @@ async function list() {
 function game(g) {
   if (g.state !== 'ok') return h('.game', {}, h('.pic'), h('span.dim', {}, g.state === 'wait' ? '수집 중' : '기록 없음'));
   const i = g.info, [name, , pic] = MAPS[i.map] ?? [i.map];
-  return h(`button.game${i.rank === 1 ? '.win' : ''}`, { onclick: () => { location.hash = g.id; } }, h('.pic', { style: pic && `background-image:url(maps/${pic}_s.webp)` }),
+  return h(`button.game${i.rank === 1 ? '.win' : ''}`, { onclick: () => { location.hash = g.id; }, oncontextmenu: (e) => rowMenu(e, g) }, h('.pic', { style: pic && `background-image:url(maps/${pic}_s.webp)` }),
     h('span.rank', {}, i.rank ? `#${i.rank}` : '-', h('small', {}, `/ ${i.teams}`)), h('span', {}, h('b', {}, name), ` ${MODES[i.mode] ?? i.mode} ${TYPES[i.type] ?? ''}`, h('br'), h('span.dim', {}, i.names.join(', '))),
     h('span.num', {}, `${i.rank ? `${points(i.rank, i.kills)}점, ` : ''}${i.kills}킬, 딜량 ${i.dmg.toLocaleString()}`, h('br'), h('span.dim', {}, new Date(g.at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }))));
+}
+
+// 판 파일(.bokgi) 내려받기. 읽는 쪽은 desktop/file.cjs. row: 목록 한 줄(앱 검색에서는 서버 목록이 없어 이것을 담는다), seen: 판 화면에서 이미 받은 것
+async function saveFile(id, row, seen = {}) {
+  const n = (v) => String(v).padStart(2, '0');
+  try {
+    const [pack, all] = await Promise.all(FIND ? [FIND.pack(id), [row ?? await FIND.row(id, FIND.who()?.id)]] : [api(`match/${id}`), api('matches')]); if (pack.failed) throw new Error('pack');
+    const who = JSON.stringify(pack.players.map((p) => p.a).filter((a) => a.startsWith('account.')));
+    const [habits, level, tickets, clans] = await Promise.all([seen.habits ?? (FIND ? [] : api(`habits/${id}`)), seen.level ?? api(`level/${id}`), FIND ? {} : api('tickets', { method: 'POST', body: who }),
+      seen.clans ?? api('clans', { method: 'POST', body: who }).then((r) => r.names ?? {}, () => ({}))]);
+    const text = JSON.stringify({ v: 1, id, api: { me: {}, [`match/${id}`]: pack, matches: all.filter((x) => x.id === id), [`habits/${id}`]: habits.failed ? [] : habits, [`level/${id}`]: level, clans: { names: clans } }, tiers: seen.tiers ?? [], tickets: tickets.failed ? {} : tickets });
+    const file = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).blob(), d = new Date(pack.at);
+    const a = h('a', { href: URL.createObjectURL(file), download: `배그 ${(MAPS[pack.map] ?? [pack.map])[0]} ${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())} ${n(d.getHours())}${n(d.getMinutes())}.bokgi` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  } catch (e) { if (e.message !== 'login') { console.error(e); toast('다운로드 실패'); } }
+}
+// 목록에서 판을 우클릭(또는 메뉴 키)하면 뜨는 메뉴
+function rowMenu(e, g) {
+  e.preventDefault(); document.querySelector('.menu')?.remove(); const row = e.currentTarget;
+  const close = () => { box.remove(); removeEventListener('pointerdown', away, true); removeEventListener('keydown', esc, true); removeEventListener('blur', close); };
+  const away = (x) => { if (!box.contains(x.target)) close(); }, esc = (x) => { if (x.key === 'Escape') { close(); row.focus(); } };
+  const pick = h('button', { role: 'menuitem', onclick: async () => { pick.disabled = true; pick.textContent = '만드는 중'; await saveFile(g.id, g); close(); } }, '매치 파일 받기 (.bokgi)');
+  const box = h('.menu', { role: 'menu', 'aria-label': '매치' }, pick);
+  document.body.append(box);
+  const r = row.getBoundingClientRect(), x = e.clientX || r.left + 24, y = e.clientY || r.bottom - 8; // 키보드로 열면 마우스 자리가 0
+  box.style.left = `${Math.min(x, innerWidth - box.offsetWidth - 8)}px`; box.style.top = `${Math.min(y, innerHeight - box.offsetHeight - 8)}px`;
+  addEventListener('pointerdown', away, true); addEventListener('keydown', esc, true); addEventListener('blur', close);
+  pick.focus();
 }
 
 const listHref = () => (FIND?.who() ? `#p/${FIND.who().name}` : '#');
@@ -237,16 +265,10 @@ class View {
     app.replaceChildren(h('.game-view', {}, this.box, this.left, this.vs, h('.clk', {}, this.phase, h('span', {}, '시간 ', this.clock), h('span', {}, '남은 팀 ', this.liveTeams), h('span', {}, '남은 인원 ', this.livePlayers)), (this.aside = h('aside.side', {}, this.tabs, this.pane)), this.card, this.filmBox, this.tools, this.squad, this.foot));
     this.pointer();
   }
-  // PC 앱으로 여는 판 파일. 읽는 쪽은 desktop/file.cjs
+  // PC 앱으로 여는 판 파일. 이 화면에서 본 것(습관·티어·클랜)도 담는다
   async save(btn) {
-    const { m } = this, d = new Date(m.at), n = (v) => String(v).padStart(2, '0'); btn.disabled = true;
-    try {
-      const [pack, all, level, tickets] = await Promise.all([api(`match/${m.id}`), api('matches'), this.level ?? api(`level/${m.id}`), api('tickets', { method: 'POST', body: JSON.stringify(m.players.map((p) => p.a).filter((a) => a.startsWith('account.'))) })]); if (pack.failed) throw new Error('pack');
-      const text = JSON.stringify({ v: 1, id: m.id, api: { me: {}, [`match/${m.id}`]: pack, matches: all.filter((x) => x.id === m.id), [`habits/${m.id}`]: this.habits, [`level/${m.id}`]: level, clans: { names: this.clans } }, tiers: [...this.tiers], tickets: tickets.failed ? {} : tickets });
-      const file = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
-      const a = h('a', { href: URL.createObjectURL(file), download: `배그 ${m.mapName} ${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())} ${n(d.getHours())}${n(d.getMinutes())}.bokgi` });
-      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-    } catch (e) { if (e.message !== 'login') { console.error(e); toast('다운로드 실패'); } }
+    btn.disabled = true;
+    await saveFile(this.m.id, null, { habits: this.habits, level: this.level, clans: this.clans, tiers: [...this.tiers] });
     btn.disabled = false;
   }
   // 클랜 이름은 봇이 천천히 모은다. 아직이면 1분마다 다시 묻는다

@@ -91,6 +91,8 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
 .time { grid-area: time; background: var(--k); padding: 8px 14px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; }
 .play { display: grid; gap: 6px; } .play output { display: none; } .play .btn { min-width: 58px; text-align: center; }
 .time canvas { width: 100%; height: 80px; display: block; touch-action: none; cursor: ew-resize; }
+.menu { position: fixed; z-index: 9; min-width: 190px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 8px 24px rgb(0 0 0 / .4); font-size: 14px; }
+.menu button { display: block; width: 100%; padding: 8px 12px; border-radius: 5px; } .menu button:hover, .menu button:focus-visible { background: var(--raise); outline: 0; } .menu button:disabled { color: var(--dim); cursor: wait; }
 .toast { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); background: var(--ink); color: var(--field); padding: 9px 16px; border-radius: 6px; z-index: 9; }
 
 @media (max-width: 1180px) { .game-view { grid-template-columns: 290px minmax(0, 1fr) 320px; gap: 8px; } .thead, .teams .tm { grid-template-columns: 20px minmax(0, 1fr) 54px 24px 22px 22px 22px; gap: 3px; padding-right: 5px; } .teams .pl { grid-template-columns: minmax(0, 1fr) 54px 24px 22px 22px 22px; gap: 3px; padding-right: 5px; } .vs { flex-direction: column; gap: 4px; } .squad button { grid-template-columns: 74px 1fr 30px; } .tabs button { padding: 9px 3px; font-size: 12.5px; } .clk { font-size: 12px; padding: 5px 9px; gap: 6px; } .clk b { font-size: 20px; } }
