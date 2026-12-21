@@ -217,7 +217,7 @@ async function open(id, at, whose, share) {
 // 점수 기준표: 내 점수에서 등수×킬×어시스트마다 예상 등락(그래프)과, 단계별 실제 평균(단계별 비교)
 const signed = (v) => (v == null ? '-' : v > 0 ? `+${v}` : `${v}`), tone = (v) => (v == null ? 'dim' : v > 0 ? 'good' : 'foe');
 const upTo = (n, top, unit) => `${n}${unit}${n === top ? '+' : ''}`;
-// 3D 예상도: 세 축은 등수·킬·어시스트, 색과 글자는 예상 등락. 어시스트 한 층씩 펼쳐 본다
+// 3D 그래프: 세 축은 등수·킬·어시스트, 색과 글자는 예상 등락. 어시스트 한 층씩 펼쳐 본다
 function cube({ value, picked, pick, show }) {
   const D = 2, K = TOP.kills, A = TOP.assists, el = h('canvas.cube', { tabindex: 0, role: 'img' }), ctx = el.getContext('2d');
   const sheet = h('canvas', { width: 16, height: K + 1 }), pen = sheet.getContext('2d'), ink = '#edf2ee', dim = '#a3b7b5', bg = '#1b292d', gold = '#ffd23f';
@@ -273,7 +273,7 @@ function cube({ value, picked, pick, show }) {
     const cells = [...Array(80).keys()].map((i) => [1 + i % 16, Math.floor(i / 16), n]).sort((a, b) => (b[0] === q[0] || b[1] === q[1]) - (a[0] === q[0] || a[1] === q[1]) || Math.abs(a[0] - q[0]) % 2 - Math.abs(b[0] - q[0]) % 2);
     for (const cell of cells) { const near = cell[0] === q[0] || cell[1] === q[1], [x, y] = project(...cell), t = small ? 11 : 13; font(t, near ? 780 : 600); const str = text(cell), w = ctx.measureText(str).width / 2 + 2; if (!free(x, y, w, t * .55)) continue; used.push([x, y, w, t * .55]); ctx.lineWidth = 3; ctx.strokeStyle = `rgb(${tint(value(...cell))})`; ctx.strokeText(str, x, y); ctx.fillStyle = near ? '#0d1719' : 'rgba(13,23,25,.78)'; ctx.fillText(str, x, y); }
     ctx.beginPath(); ctx.roundRect(bx - bw, by - bh, bw * 2, bh * 2, 7); ctx.fillStyle = bg; ctx.fill(); ctx.strokeStyle = gold; ctx.lineWidth = 1.5; ctx.stroke(); font(small ? 14 : 19, 780); ctx.fillStyle = hover ? ink : gold; ctx.fillText(num, bx, by + .5);
-    show(...q); el.setAttribute('aria-label', `3D 예상도, ${sel[0]}등 ${upTo(sel[1], K, '킬')} ${upTo(n, A, '어시스트')} ${text(sel)}점`);
+    show(...q); el.setAttribute('aria-label', `3D 그래프, ${sel[0]}등 ${upTo(sel[1], K, '킬')} ${upTo(n, A, '어시스트')} ${text(sel)}점`);
   }
   // 고른 층의 칸, 아니면 왼쪽 어시스트 눈금
   const hit = (e) => { const b = el.getBoundingClientRect(), x = (e.clientX - b.left) * W / b.width, y = (e.clientY - b.top) * H / b.height, sel = picked(), [r, k] = plane(x, y, sel[2]); if (r >= 1 && r <= 16 && k >= 0 && k <= K) return [r, k, sel[2]];
@@ -296,7 +296,7 @@ async function rpPage() {
   const all = await api('rp');
   if (all.failed) throw new Error('rp');
   const modes = [...new Set(all.map((r) => r.mode))], mine = all.find((r) => r.mine);
-  let mode = mine?.mode ?? modes[0], model = fit(all.filter((r) => r.mode === mode)), tab = 'graph', sel = [6, 1, 0];
+  let mode = mine?.mode ?? modes[0], model = fit(all.filter((r) => r.mode === mode)), tab = 'cube', sel = [6, 1, 0];
   let score = (mine ? mine.s + mine.delta : Number(localStorage.rp)) || 2500;
   const button = (label, on, go) => h('button.btn', { 'aria-pressed': on ? 'true' : 'false', onclick: () => { go(); draw(); } }, label);
   const pickScore = (v) => { score = v; localStorage.rp = v; };
@@ -346,7 +346,7 @@ async function rpPage() {
   const draw = () => app.replaceChildren(h('.list.rp', {},
     h('header', {}, h('a.btn', { href: listHref() }, '← 매치 목록'), h('h1', {}, '점수 기준표'),
       modes.length > 1 && h('select', { 'aria-label': '모드', onchange: (e) => { mode = e.target.value; model = fit(all.filter((r) => r.mode === mode)); draw(); } }, modes.map((m) => h('option', { value: m, selected: m === mode }, MODES[m] ?? m))),
-      button('등락 그래프', tab === 'graph', () => { tab = 'graph'; }), button('3D 예상도', tab === 'cube', () => { tab = 'cube'; }), button('단계별 비교', tab === 'steps', () => { tab = 'steps'; })),
+      button('3D 그래프', tab === 'cube', () => { tab = 'cube'; }), button('등락 그래프', tab === 'graph', () => { tab = 'graph'; }), button('단계별 비교', tab === 'steps', () => { tab = 'steps'; })),
     !all.length ? h('p.dim', {}, '이번 시즌 기록 없음') : tab === 'steps' ? steps() : graph()));
   draw();
 }
