@@ -219,9 +219,10 @@ const signed = (v) => (v == null ? '-' : v > 0 ? `+${v}` : `${v}`), tone = (v) =
 const upTo = (n, top, unit) => `${n}${unit}${n === top ? '+' : ''}`;
 // 3D 그래프: 세 축은 등수·킬·어시스트, 색과 글자는 예상 등락. 어시스트 한 층씩 펼쳐 본다
 function cube({ value, picked, pick, show }) {
-  const D = 2, K = TOP.kills, A = TOP.assists, el = h('canvas.cube', { tabindex: 0, role: 'img' }), ctx = el.getContext('2d');
-  const sheet = h('canvas', { width: 16, height: K + 1 }), pen = sheet.getContext('2d'), ink = '#edf2ee', dim = '#a3b7b5', bg = '#1b292d', gold = '#ffd23f';
-  let W = 0, H, small, yaw = .3, pitch = .62, drag = null, hover = null, project, plane;
+  const K = TOP.kills, A = TOP.assists, el = h('canvas.cube', { role: 'img' }), ctx = el.getContext('2d');
+  const sheet = h('canvas'), pen = sheet.getContext('2d'), ink = '#edf2ee', dim = '#a3b7b5', bg = '#1b292d', gold = '#ffd23f';
+  const c = Math.cos(.3), s = Math.sin(.3), sp = Math.sin(.62), cp = Math.cos(.62), left = [.5, -.5]; // 고정한 각도와 어시스트 눈금 자리
+  let W, H, D, small, hover = null, project, plane;
   const stops = [[-30, 214, 62, 60], [-14, 240, 112, 88], [0, 250, 196, 170], [0, 200, 236, 206], [16, 104, 205, 148], [40, 42, 160, 112]];
   const tint = (v) => { const z = v - Math.sign(v) * JUMP; let j = v < 0 ? 1 : 4; while (j < stops.length - 1 && z > stops[j][0] && !(v < 0 && j === 2)) j++; const a = stops[j - 1], b = stops[j], t = Math.max(0, Math.min(1, (z - a[0]) / (b[0] - a[0]))); return [1, 2, 3].map((i) => Math.round(a[i] + (b[i] - a[i]) * t)); };
   const X = (r) => 4.8 * ((r - .5) / 16 - .5), Z = (k) => 3 * ((k + .5) / (K + 1) - .5), text = (q) => signed(Math.round(value(...q))), assist = (a) => upTo(a, A, '어시');
@@ -229,26 +230,23 @@ function cube({ value, picked, pick, show }) {
   const path = (c, points, close) => { c.beginPath(); for (const p of points) c.lineTo(...p); if (close) c.closePath(); };
   const line = (points, color, width = 1) => { path(ctx, points); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); };
   function view() {
-    const c = Math.cos(yaw), s = Math.sin(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch), side = (Math.abs(c) * 4.8 + Math.abs(s) * 3) / 2, deep = (Math.abs(s) * 4.8 + Math.abs(c) * 3) / 2, tall = 1.9;
+    const side = (c * 4.8 + s * 3) / 2, deep = (s * 4.8 + c * 3) / 2, tall = 1.9;
     const l = small ? 48 : 74, r = small ? 36 : 54, u = small ? 18 : 22, d = small ? 34 : 42, scale = Math.min((W - l - r) / (2 * side), (H - u - d) / (2 * sp * deep + cp * tall)), mx = (W + l - r) / 2, my = (H + u - d) / 2;
     project = (a, k, n) => [mx + (c * X(a) + s * Z(k)) * scale, my - (sp * (c * Z(k) - s * X(a)) + cp * tall * (n / A - .5)) * scale];
     plane = (x, y, n) => { const p = (x - mx) / scale, q = ((my - y) / scale - cp * tall * (n / A - .5)) / sp; return [Math.round(((c * p - s * q) / 4.8 + .5) * 16 + .5), Math.round(((s * p + c * q) / 3 + .5) * (K + 1) - .5)]; };
   }
   function layer(n, alpha) {
-    // 판 색은 한 칸이 한 점인 그림으로 만들어 기울여 붙인다
-    const pic = pen.createImageData(16, K + 1);
-    for (let i = 0; i < 16 * (K + 1); i++) pic.data.set([...tint(value(1 + i % 16, Math.floor(i / 16), n)), 255], i * 4);
-    pen.putImageData(pic, 0, 0);
-    const o = project(.5, -.5, n), a = project(16.5, -.5, n), b = project(.5, K + .5, n), w = sheet.width, t = sheet.height;
-    ctx.save(); ctx.imageSmoothingEnabled = false; ctx.transform((a[0] - o[0]) / w, (a[1] - o[1]) / w, (b[0] - o[0]) / t, (b[1] - o[1]) / t, ...o);
-    ctx.globalAlpha = alpha; ctx.drawImage(sheet, 0, 0); ctx.restore();
-    path(ctx, [o, a, project(16.5, K + .5, n), b], true); ctx.strokeStyle = `rgba(237,242,238,${alpha === 1 ? .8 : .35})`; ctx.lineWidth = 1; ctx.stroke();
+    pen.setTransform(D, 0, 0, D, 0, 0); pen.clearRect(0, 0, W, H); pen.lineWidth = .7;
+    for (let i = 0; i < 16 * (K + 1); i++) { const r = 1 + i % 16, k = Math.floor(i / 16); path(pen, [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(([a, b]) => project(r + a, k + b, n)), true); pen.fillStyle = pen.strokeStyle = `rgb(${tint(value(r, k, n))})`; pen.fill(); pen.stroke(); }
+    ctx.globalAlpha = alpha; ctx.drawImage(sheet, 0, 0, W, H); ctx.globalAlpha = 1;
+    path(ctx, [[.5, -.5], [16.5, -.5], [16.5, K + .5], [.5, K + .5]].map((p) => project(...p, n)), true); ctx.strokeStyle = `rgba(237,242,238,${alpha === 1 ? .8 : .35})`; ctx.lineWidth = 1; ctx.stroke();
   }
   function paint() {
-    const width = Math.min(860, el.clientWidth || 860);
-    if (width !== W) { W = width; small = W < 560; H = Math.round(145 + W * 375 / 860); el.width = W * D; el.height = H * D; }
-    view(); ctx.setTransform(D, 0, 0, D, 0, 0); ctx.clearRect(0, 0, W, H); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-    const sel = picked(), q = hover ?? sel, n = sel[2], c = Math.cos(yaw), s = Math.sin(yaw), nearR = s >= 0 ? 16.5 : .5, nearK = c >= 0 ? -.5 : K + .5, left = [c >= 0 ? .5 : 16.5, s >= 0 ? -.5 : K + .5], used = [], size = small ? 12 : 15;
+    // 화면 픽셀에 맞춰 그린다. 배율이 낮은 화면은 두 배로 그려 줄인다
+    const width = Math.min(860, el.clientWidth || 860), dense = devicePixelRatio * (devicePixelRatio < 2 ? 2 : 1);
+    if (width !== W || dense !== D) { W = width; D = dense; small = W < 560; H = Math.round(145 + W * 375 / 860); el.width = sheet.width = Math.round(W * D); el.height = sheet.height = Math.round(H * D); view(); }
+    ctx.setTransform(D, 0, 0, D, 0, 0); ctx.clearRect(0, 0, W, H); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    const sel = picked(), q = hover ?? sel, n = sel[2], used = [], size = small ? 12 : 15;
     const free = (x, y, w, t) => !used.some((u) => Math.abs(x - u[0]) < w + u[2] && Math.abs(y - u[1]) < t + u[3]);
     const label = (str, x, y, color, bold) => { font(size, bold ? 750 : 550); const w = ctx.measureText(str).width / 2 + 3, t = size * .6; x = Math.max(w, Math.min(W - w, x)); if (!free(x, y, w, t)) return; used.push([x, y, w, t]); ctx.fillStyle = color; ctx.fillText(str, x, y); };
     for (let i = 0; i <= A; i++) if (i !== n) layer(i, i < n ? .4 : .1);
@@ -265,8 +263,8 @@ function cube({ value, picked, pick, show }) {
       const d = Math.hypot(b[0] - a[0], b[1] - a[1]), way = (b[1] - a[1]) * (a[0] - mid[0]) - (b[0] - a[0]) * (a[1] - mid[1]) < 0 ? -1 : 1, nx = (b[1] - a[1]) / d * way, ny = -(b[0] - a[0]) / d * way; font(size, 750);
       for (const v of [on, ...list]) { const [x, y] = at(v), w = ctx.measureText(name(v)).width / 2 + 7, t = size * .6 + 6; label(name(v), x + nx * w * Math.min(1, Math.abs(nx) + .35), y + ny * t + Math.abs(nx) * 3, v === on ? gold : dim, v === on); }
     };
-    beside((r) => project(r, nearK, 0), project(.5, nearK, 0), project(16.5, nearK, 0), [1, 16, 4, 8, 12], q[0], (r) => `${r}등`);
-    beside((k) => project(nearR, k, 0), project(nearR, -.5, 0), project(nearR, K + .5, 0), [...Array(K + 1).keys()], q[1], (k) => upTo(k, K, '킬'));
+    beside((r) => project(r, -.5, 0), project(.5, -.5, 0), project(16.5, -.5, 0), [1, 16, 4, 8, 12], q[0], (r) => `${r}등`);
+    beside((k) => project(16.5, k, 0), project(16.5, -.5, 0), project(16.5, K + .5, 0), [...Array(K + 1).keys()], q[1], (k) => upTo(k, K, '킬'));
     // 고른 층의 칸마다 예상 등락
     const [bx, by] = project(q[0], q[1], n), num = text(q); font(small ? 14 : 19, 780); const bw = ctx.measureText(num).width / 2 + 9, bh = small ? 11 : 15;
     used.push([bx, by, bw, bh]);
@@ -277,17 +275,10 @@ function cube({ value, picked, pick, show }) {
   }
   // 고른 층의 칸, 아니면 왼쪽 어시스트 눈금
   const hit = (e) => { const b = el.getBoundingClientRect(), x = (e.clientX - b.left) * W / b.width, y = (e.clientY - b.top) * H / b.height, sel = picked(), [r, k] = plane(x, y, sel[2]); if (r >= 1 && r <= 16 && k >= 0 && k <= K) return [r, k, sel[2]];
-    const left = [Math.cos(yaw) >= 0 ? .5 : 16.5, Math.sin(yaw) >= 0 ? -.5 : K + .5], a = [...Array(A + 1).keys()].find((i) => { const p = project(...left, i); return Math.abs(p[1] - y) < 12 && x < p[0] && x > p[0] - 70; }); return a === undefined ? null : [sel[0], sel[1], a]; };
-  const turn = (x, y) => { hover = null; yaw += x; pitch = Math.max(.3, Math.min(1.2, pitch + y)); paint(); };
-  el.style.touchAction = 'pan-y';
-  el.onpointerdown = (e) => { if (e.button) return; drag = { x: e.clientX, y: e.clientY, moved: false }; el.setPointerCapture(e.pointerId); };
-  el.onpointermove = (e) => {
-    if (drag) { const x = e.clientX - drag.x, y = e.clientY - drag.y; if (!drag.moved && Math.hypot(x, y) < 5) return; drag = { x: e.clientX, y: e.clientY, moved: true }; turn(x * .008, y * .008); return; }
-    if (e.pointerType === 'touch') return; const q = hit(e), next = q && q[2] === picked()[2] ? q : null; el.style.cursor = q ? 'pointer' : ''; if (String(next) !== String(hover)) { hover = next; paint(); }
-  };
-  el.onpointerup = (e) => { const tap = drag && !drag.moved; drag = hover = null; const q = tap && hit(e); if (q) pick(q); paint(); };
-  el.onpointercancel = () => { drag = hover = null; paint(); }; el.onpointerleave = () => { if (hover && !drag) { hover = null; paint(); } };
-  el.onkeydown = (e) => { const by = { ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.12], ArrowDown: [0, .12] }[e.key]; if (by) { e.preventDefault(); turn(...by); } };
+    const a = [...Array(A + 1).keys()].find((i) => { const p = project(...left, i); return Math.abs(p[1] - y) < 12 && x < p[0] && x > p[0] - 70; }); return a === undefined ? null : [sel[0], sel[1], a]; };
+  el.onpointermove = (e) => { if (e.pointerType === 'touch') return; const q = hit(e), next = q && q[2] === picked()[2] ? q : null; el.style.cursor = q ? 'pointer' : ''; if (String(next) !== String(hover)) { hover = next; paint(); } };
+  el.onclick = (e) => { const q = hit(e); if (q) { hover = null; pick(q); paint(); } };
+  el.onpointerleave = () => { if (hover) { hover = null; paint(); } };
   new ResizeObserver(() => { if (el.clientWidth && el.clientWidth !== W) paint(); }).observe(el);
   return { el, paint };
 }
@@ -336,7 +327,7 @@ async function rpPage() {
     paint();
     return [h('.set', {}, h('label', { for: 'rp' }, '시작 점수'), bar, out),
       chips, solid ? [read, solid.el, h('.cuts', {}, cuts.map(({ name, el, out }) => h('label', {}, name, el, out))), helps] : [h('.heatbox', {}, table), line],
-      h('p.dim.note', {}, `${rows.length}판으로 추정 · 오차 중간값 ${model.off}점 · 오르내림 ${Math.round(model.hit * 100)}% 일치 · 시작 점수 100점마다 ${signed(Math.round(model.per * 10) / 10)}점 · ${solid ? '끌어서 회전' : '흐린 칸은 비슷한 기록 없음 · 점은 실제 기록'}`)];
+      h('p.dim.note', {}, `${rows.length}판으로 추정 · 오차 중간값 ${model.off}점 · 오르내림 ${Math.round(model.hit * 100)}% 일치 · 시작 점수 100점마다 ${signed(Math.round(model.per * 10) / 10)}점${solid ? '' : ' · 흐린 칸은 비슷한 기록 없음 · 점은 실제 기록'}`)];
   }
   const steps = () => [h('table.rpgrid.cmp', {}, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '단계'), h('th', { scope: 'col' }, '판'), RANKS.map((rk) => h('th', { scope: 'col' }, rk[0])), h('th', { scope: 'col' }, '오르는 등수'))),
     h('tbody', {}, bands(all.filter((r) => r.mode === mode)).map((b) => {
