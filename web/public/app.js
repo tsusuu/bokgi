@@ -1,7 +1,7 @@
 // 화면. 계산은 review.js가 한다.
 import { Match, MAPS, PLACE, clock, fights, rotations, person, loadout, moments, upto, fightDetail, exchange, killers, ammo } from './review.js';
 import { Tube, tubeId } from './tube.js';
-import { RANKS, TOP, tierOf, byRank, cut, bands, fit, same, FLOORS, METRICS, floorOf, versus } from './rp.js';
+import { JUMP, RANKS, TOP, tierOf, byRank, cut, bands, fit, same, FLOORS, METRICS, floorOf, versus } from './rp.js';
 
 const app = document.getElementById('app'), MODES = { squad: '스쿼드 TPP', 'squad-fpp': '스쿼드 FPP', duo: '듀오 TPP', 'duo-fpp': '듀오 FPP', solo: '솔로 TPP', 'solo-fpp': '솔로 FPP' }, TYPES = { competitive: '경쟁전', official: '일반전', custom: '커스텀' };
 // 대회 점수(SUPER 규정): 순위 점수 + 킬 1점
@@ -217,6 +217,81 @@ async function open(id, at, whose, share) {
 // 점수 기준표: 내 점수에서 등수×킬×어시스트마다 예상 등락(그래프)과, 단계별 실제 평균(단계별 비교)
 const signed = (v) => (v == null ? '-' : v > 0 ? `+${v}` : `${v}`), tone = (v) => (v == null ? 'dim' : v > 0 ? 'good' : 'foe');
 const upTo = (n, top, unit) => `${n}${unit}${n === top ? '+' : ''}`;
+// 3D 예상도: 세 축은 등수·킬·어시스트, 색과 글자는 예상 등락. 어시스트 한 층씩 펼쳐 본다
+function cube({ value, picked, pick, show }) {
+  const D = 2, K = TOP.kills, A = TOP.assists, el = h('canvas.cube', { tabindex: 0, role: 'img' }), ctx = el.getContext('2d');
+  const sheet = h('canvas', { width: 16, height: K + 1 }), pen = sheet.getContext('2d'), ink = '#edf2ee', dim = '#a3b7b5', bg = '#1b292d', gold = '#ffd23f';
+  let W = 0, H, small, yaw = .3, pitch = .62, drag = null, hover = null, project, plane;
+  const stops = [[-30, 214, 62, 60], [-14, 240, 112, 88], [0, 250, 196, 170], [0, 200, 236, 206], [16, 104, 205, 148], [40, 42, 160, 112]];
+  const tint = (v) => { const z = v - Math.sign(v) * JUMP; let j = v < 0 ? 1 : 4; while (j < stops.length - 1 && z > stops[j][0] && !(v < 0 && j === 2)) j++; const a = stops[j - 1], b = stops[j], t = Math.max(0, Math.min(1, (z - a[0]) / (b[0] - a[0]))); return [1, 2, 3].map((i) => Math.round(a[i] + (b[i] - a[i]) * t)); };
+  const X = (r) => 4.8 * ((r - .5) / 16 - .5), Z = (k) => 3 * ((k + .5) / (K + 1) - .5), text = (q) => signed(Math.round(value(...q))), assist = (a) => upTo(a, A, '어시');
+  const font = (size, weight = 550) => { ctx.font = `${weight} ${size}px "Pretendard Variable", Pretendard, system-ui, sans-serif`; };
+  const path = (c, points, close) => { c.beginPath(); for (const p of points) c.lineTo(...p); if (close) c.closePath(); };
+  const line = (points, color, width = 1) => { path(ctx, points); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); };
+  function view() {
+    const c = Math.cos(yaw), s = Math.sin(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch), side = (Math.abs(c) * 4.8 + Math.abs(s) * 3) / 2, deep = (Math.abs(s) * 4.8 + Math.abs(c) * 3) / 2, tall = 1.9;
+    const l = small ? 48 : 74, r = small ? 36 : 54, u = small ? 18 : 22, d = small ? 34 : 42, scale = Math.min((W - l - r) / (2 * side), (H - u - d) / (2 * sp * deep + cp * tall)), mx = (W + l - r) / 2, my = (H + u - d) / 2;
+    project = (a, k, n) => [mx + (c * X(a) + s * Z(k)) * scale, my - (sp * (c * Z(k) - s * X(a)) + cp * tall * (n / A - .5)) * scale];
+    plane = (x, y, n) => { const p = (x - mx) / scale, q = ((my - y) / scale - cp * tall * (n / A - .5)) / sp; return [Math.round(((c * p - s * q) / 4.8 + .5) * 16 + .5), Math.round(((s * p + c * q) / 3 + .5) * (K + 1) - .5)]; };
+  }
+  function layer(n, alpha) {
+    // 판 색은 한 칸이 한 점인 그림으로 만들어 기울여 붙인다
+    const pic = pen.createImageData(16, K + 1);
+    for (let i = 0; i < 16 * (K + 1); i++) pic.data.set([...tint(value(1 + i % 16, Math.floor(i / 16), n)), 255], i * 4);
+    pen.putImageData(pic, 0, 0);
+    const o = project(.5, -.5, n), a = project(16.5, -.5, n), b = project(.5, K + .5, n), w = sheet.width, t = sheet.height;
+    ctx.save(); ctx.imageSmoothingEnabled = false; ctx.transform((a[0] - o[0]) / w, (a[1] - o[1]) / w, (b[0] - o[0]) / t, (b[1] - o[1]) / t, ...o);
+    ctx.globalAlpha = alpha; ctx.drawImage(sheet, 0, 0); ctx.restore();
+    path(ctx, [o, a, project(16.5, K + .5, n), b], true); ctx.strokeStyle = `rgba(237,242,238,${alpha === 1 ? .8 : .35})`; ctx.lineWidth = 1; ctx.stroke();
+  }
+  function paint() {
+    const width = Math.min(860, el.clientWidth || 860);
+    if (width !== W) { W = width; small = W < 560; H = Math.round(145 + W * 375 / 860); el.width = W * D; el.height = H * D; }
+    view(); ctx.setTransform(D, 0, 0, D, 0, 0); ctx.clearRect(0, 0, W, H); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    const sel = picked(), q = hover ?? sel, n = sel[2], c = Math.cos(yaw), s = Math.sin(yaw), nearR = s >= 0 ? 16.5 : .5, nearK = c >= 0 ? -.5 : K + .5, left = [c >= 0 ? .5 : 16.5, s >= 0 ? -.5 : K + .5], used = [], size = small ? 12 : 15;
+    const free = (x, y, w, t) => !used.some((u) => Math.abs(x - u[0]) < w + u[2] && Math.abs(y - u[1]) < t + u[3]);
+    const label = (str, x, y, color, bold) => { font(size, bold ? 750 : 550); const w = ctx.measureText(str).width / 2 + 3, t = size * .6; x = Math.max(w, Math.min(W - w, x)); if (!free(x, y, w, t)) return; used.push([x, y, w, t]); ctx.fillStyle = color; ctx.fillText(str, x, y); };
+    for (let i = 0; i <= A; i++) if (i !== n) layer(i, i < n ? .4 : .1);
+    layer(n, 1);
+    for (let r = 1.5; r < 16; r++) line([project(r, -.5, n), project(r, K + .5, n)], 'rgba(27,41,45,.16)');
+    for (let k = .5; k < K; k++) line([project(.5, k, n), project(16.5, k, n)], 'rgba(27,41,45,.16)');
+    // 고른 등수 줄과 킬 줄
+    for (const box of [[[.5, q[1] - .5], [16.5, q[1] - .5], [16.5, q[1] + .5], [.5, q[1] + .5]], [[q[0] - .5, -.5], [q[0] + .5, -.5], [q[0] + .5, K + .5], [q[0] - .5, K + .5]]]) { path(ctx, box.map((p) => project(...p, n)), true); ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fill(); ctx.strokeStyle = 'rgba(27,41,45,.6)'; ctx.lineWidth = 1.2; ctx.stroke(); }
+    // 눈금
+    line([project(...left, 0), project(...left, A)], 'rgba(163,183,181,.5)');
+    for (const a of [n, ...Array(A + 1).keys()]) { const [x, y] = project(...left, a); label(assist(a), x - (small ? 24 : 34), y, a === n ? gold : dim, a === n); }
+    // 모서리에서 바깥쪽으로 글자 크기만큼 민다
+    const mid = project(8.5, K / 2, 0), beside = (at, a, b, list, on, name) => {
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]), way = (b[1] - a[1]) * (a[0] - mid[0]) - (b[0] - a[0]) * (a[1] - mid[1]) < 0 ? -1 : 1, nx = (b[1] - a[1]) / d * way, ny = -(b[0] - a[0]) / d * way; font(size, 750);
+      for (const v of [on, ...list]) { const [x, y] = at(v), w = ctx.measureText(name(v)).width / 2 + 7, t = size * .6 + 6; label(name(v), x + nx * w * Math.min(1, Math.abs(nx) + .35), y + ny * t + Math.abs(nx) * 3, v === on ? gold : dim, v === on); }
+    };
+    beside((r) => project(r, nearK, 0), project(.5, nearK, 0), project(16.5, nearK, 0), [1, 16, 4, 8, 12], q[0], (r) => `${r}등`);
+    beside((k) => project(nearR, k, 0), project(nearR, -.5, 0), project(nearR, K + .5, 0), [...Array(K + 1).keys()], q[1], (k) => upTo(k, K, '킬'));
+    // 고른 층의 칸마다 예상 등락
+    const [bx, by] = project(q[0], q[1], n), num = text(q); font(small ? 14 : 19, 780); const bw = ctx.measureText(num).width / 2 + 9, bh = small ? 11 : 15;
+    used.push([bx, by, bw, bh]);
+    const cells = [...Array(80).keys()].map((i) => [1 + i % 16, Math.floor(i / 16), n]).sort((a, b) => (b[0] === q[0] || b[1] === q[1]) - (a[0] === q[0] || a[1] === q[1]) || Math.abs(a[0] - q[0]) % 2 - Math.abs(b[0] - q[0]) % 2);
+    for (const cell of cells) { const near = cell[0] === q[0] || cell[1] === q[1], [x, y] = project(...cell), t = small ? 11 : 13; font(t, near ? 780 : 600); const str = text(cell), w = ctx.measureText(str).width / 2 + 2; if (!free(x, y, w, t * .55)) continue; used.push([x, y, w, t * .55]); ctx.lineWidth = 3; ctx.strokeStyle = `rgb(${tint(value(...cell))})`; ctx.strokeText(str, x, y); ctx.fillStyle = near ? '#0d1719' : 'rgba(13,23,25,.78)'; ctx.fillText(str, x, y); }
+    ctx.beginPath(); ctx.roundRect(bx - bw, by - bh, bw * 2, bh * 2, 7); ctx.fillStyle = bg; ctx.fill(); ctx.strokeStyle = gold; ctx.lineWidth = 1.5; ctx.stroke(); font(small ? 14 : 19, 780); ctx.fillStyle = hover ? ink : gold; ctx.fillText(num, bx, by + .5);
+    show(...q); el.setAttribute('aria-label', `3D 예상도, ${sel[0]}등 ${upTo(sel[1], K, '킬')} ${upTo(n, A, '어시스트')} ${text(sel)}점`);
+  }
+  // 고른 층의 칸, 아니면 왼쪽 어시스트 눈금
+  const hit = (e) => { const b = el.getBoundingClientRect(), x = (e.clientX - b.left) * W / b.width, y = (e.clientY - b.top) * H / b.height, sel = picked(), [r, k] = plane(x, y, sel[2]); if (r >= 1 && r <= 16 && k >= 0 && k <= K) return [r, k, sel[2]];
+    const left = [Math.cos(yaw) >= 0 ? .5 : 16.5, Math.sin(yaw) >= 0 ? -.5 : K + .5], a = [...Array(A + 1).keys()].find((i) => { const p = project(...left, i); return Math.abs(p[1] - y) < 12 && x < p[0] && x > p[0] - 70; }); return a === undefined ? null : [sel[0], sel[1], a]; };
+  const turn = (x, y) => { hover = null; yaw += x; pitch = Math.max(.3, Math.min(1.2, pitch + y)); paint(); };
+  el.style.touchAction = 'pan-y';
+  el.onpointerdown = (e) => { if (e.button) return; drag = { x: e.clientX, y: e.clientY, moved: false }; el.setPointerCapture(e.pointerId); };
+  el.onpointermove = (e) => {
+    if (drag) { const x = e.clientX - drag.x, y = e.clientY - drag.y; if (!drag.moved && Math.hypot(x, y) < 5) return; drag = { x: e.clientX, y: e.clientY, moved: true }; turn(x * .008, y * .008); return; }
+    if (e.pointerType === 'touch') return; const q = hit(e), next = q && q[2] === picked()[2] ? q : null; el.style.cursor = q ? 'pointer' : ''; if (String(next) !== String(hover)) { hover = next; paint(); }
+  };
+  el.onpointerup = (e) => { const tap = drag && !drag.moved; drag = hover = null; const q = tap && hit(e); if (q) pick(q); paint(); };
+  el.onpointercancel = () => { drag = hover = null; paint(); }; el.onpointerleave = () => { if (hover && !drag) { hover = null; paint(); } };
+  el.onkeydown = (e) => { const by = { ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.12], ArrowDown: [0, .12] }[e.key]; if (by) { e.preventDefault(); turn(...by); } };
+  new ResizeObserver(() => { if (el.clientWidth && el.clientWidth !== W) paint(); }).observe(el);
+  return { el, paint };
+}
+
 async function rpPage() {
   const all = await api('rp');
   if (all.failed) throw new Error('rp');
@@ -228,10 +303,14 @@ async function rpPage() {
   function graph() {
     if (!model) return [h('p.dim', {}, '기록이 더 쌓이면 표시')];
     const { at, exact, rows, lo, hi } = model; score = Math.min(hi, Math.max(lo, score));
-    const out = h('output', { for: 'rp' }), table = h('table.heat'), line = h('.rpline'), chips = h('.chips');
+    const out = h('output', { for: 'rp' }), table = h('table.heat'), line = h('.rpline'), chips = h('.chips'), helps = h('.chips.helps', { role: 'group', 'aria-label': '어시스트' }), read = h('.read', { 'aria-live': 'polite' });
+    const cuts = [['등수', 1, 16], ['킬', 0, TOP.kills]].map(([name, min, max], i) => { const el = h('input', { type: 'range', min, max, 'aria-label': name, oninput: () => { sel = sel.with(i, Number(el.value)); solid.paint(); } }); return { name, el, out: h('output') }; });
+    const solid = tab === 'cube' && cube({ value: (...q) => exact(score, ...q), picked: () => sel, pick: (q) => { sel = q; },
+      show: (r, k, a) => { cuts.forEach(({ el, out }, i) => { el.value = sel[i]; out.textContent = i ? upTo(sel[i], TOP.kills, '킬') : `${sel[i]}등`; }); redraw(helps, [...Array(TOP.assists + 1).keys()].map((n) => { const d = at(score, sel[0], sel[1], n); return h('button.btn', { 'aria-pressed': n === sel[2] ? 'true' : 'false', onclick: () => { sel = sel.with(2, n); solid.paint(); } }, `${upTo(n, TOP.assists, '어시스트')} `, h(`b.${tone(d)}`, {}, signed(d))); })); const v = at(score, r, k, a); read.replaceChildren(h('span', {}, `${r}등 · ${upTo(k, TOP.kills, '킬')} · ${upTo(a, TOP.assists, '어시스트')}`), h(`b.${tone(v)}`, {}, signed(v)), h('span.dim', {}, `${score} → ${score + v}점${same(rows, r, k, a, 1).length ? '' : ' · 비슷한 기록 없음'}`)); } });
     const paint = () => { // 점수를 끄는 동안에는 그래프만 다시 그린다
       out.textContent = `${score}점 · ${tierOf(score).sub}`;
-      redraw(chips, FLOORS.map(([t, f], i) => [t, Math.max(lo, f), Math.min(hi, FLOORS[i + 1]?.[1] ?? hi)]).filter(([, a, b]) => a < b).map(([t, a, b]) => button(t, tierOf(score).tier === t, () => pickScore(Math.round((a + b) / 20) * 10))));
+      redraw(chips, FLOORS.map(([t, f], i) => [t, Math.max(lo, f), Math.min(hi, FLOORS[i + 1]?.[1] ?? hi)]).filter(([, a, b]) => a < b).map(([t, a, b]) => h('button.btn', { 'aria-pressed': tierOf(score).tier === t ? 'true' : 'false', onclick: () => { pickScore(Math.round((a + b) / 20) * 10); bar.value = score; paint(); } }, t)));
+      if (solid) return solid.paint();
       const as = [...Array(TOP.assists + 1).keys()], ks = [...Array(TOP.kills + 1).keys()];
       redraw(table, [h('thead', {}, h('tr', {}, h('td'), as.map((a) => h('th', { scope: 'colgroup', colspan: ks.length }, upTo(a, TOP.assists, '어시')))), h('tr', {}, h('th', { scope: 'col' }, '등수'), as.map(() => ks.map((k) => h('th', { scope: 'col' }, upTo(k, TOP.kills, '킬')))))),
         h('tbody', {}, [...Array(16).keys()].map((i) => h('tr', {}, h('th', { scope: 'row' }, `${i + 1}등`), as.map((a) => ks.map((k) => {
@@ -256,8 +335,8 @@ async function rpPage() {
     const bar = h('input', { type: 'range', id: 'rp', min: lo, max: hi, step: 10, oninput: () => { pickScore(Number(bar.value)); paint(); } }); bar.value = score;
     paint();
     return [h('.set', {}, h('label', { for: 'rp' }, '시작 점수'), bar, out),
-      chips, h('.heatbox', {}, table), line,
-      h('p.dim.note', {}, `${rows.length}판으로 추정 · 오차 중간값 ${model.off}점 · 오르내림 ${Math.round(model.hit * 100)}% 일치 · 시작 점수 100점마다 ${signed(Math.round(model.per * 10) / 10)}점 · 흐린 칸은 비슷한 기록 없음 · 점은 실제 기록`)];
+      chips, solid ? [read, solid.el, h('.cuts', {}, cuts.map(({ name, el, out }) => h('label', {}, name, el, out))), helps] : [h('.heatbox', {}, table), line],
+      h('p.dim.note', {}, `${rows.length}판으로 추정 · 오차 중간값 ${model.off}점 · 오르내림 ${Math.round(model.hit * 100)}% 일치 · 시작 점수 100점마다 ${signed(Math.round(model.per * 10) / 10)}점 · ${solid ? '끌어서 회전' : '흐린 칸은 비슷한 기록 없음 · 점은 실제 기록'}`)];
   }
   const steps = () => [h('table.rpgrid.cmp', {}, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '단계'), h('th', { scope: 'col' }, '판'), RANKS.map((rk) => h('th', { scope: 'col' }, rk[0])), h('th', { scope: 'col' }, '오르는 등수'))),
     h('tbody', {}, bands(all.filter((r) => r.mode === mode)).map((b) => {
@@ -267,8 +346,8 @@ async function rpPage() {
   const draw = () => app.replaceChildren(h('.list.rp', {},
     h('header', {}, h('a.btn', { href: listHref() }, '← 매치 목록'), h('h1', {}, '점수 기준표'),
       modes.length > 1 && h('select', { 'aria-label': '모드', onchange: (e) => { mode = e.target.value; model = fit(all.filter((r) => r.mode === mode)); draw(); } }, modes.map((m) => h('option', { value: m, selected: m === mode }, MODES[m] ?? m))),
-      button('등락 그래프', tab === 'graph', () => { tab = 'graph'; }), button('단계별 비교', tab === 'steps', () => { tab = 'steps'; })),
-    !all.length ? h('p.dim', {}, '이번 시즌 기록 없음') : tab === 'graph' ? graph() : steps()));
+      button('등락 그래프', tab === 'graph', () => { tab = 'graph'; }), button('3D 예상도', tab === 'cube', () => { tab = 'cube'; }), button('단계별 비교', tab === 'steps', () => { tab = 'steps'; })),
+    !all.length ? h('p.dim', {}, '이번 시즌 기록 없음') : tab === 'steps' ? steps() : graph()));
   draw();
 }
 
