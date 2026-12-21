@@ -143,7 +143,7 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
 /* 3D 예상도 */
 .cube { display: block; width: 100%; height: auto; margin-top: 8px; cursor: grab; touch-action: pan-y; } .cube:active { cursor: grabbing; }
 .read { display: flex; justify-content: center; align-items: baseline; gap: 14px; font-size: 16px; } .read b { font-size: 28px; }
-.cuts { display: flex; flex-wrap: wrap; gap: 8px 24px; } .cuts label { flex: 1 1 200px; display: flex; align-items: center; gap: 10px; white-space: nowrap; } .cuts input { flex: 1; min-width: 0; } .cuts output { min-width: 3em; text-align: right; } .helps { margin: 10px 0 0; } .helps .btn { flex: 1 1 140px; } .helps [aria-pressed="true"] b { color: inherit; }
+.cuts { display: flex; flex-wrap: wrap; gap: 8px 24px; } .cuts label { flex: 1 1 200px; display: flex; align-items: center; gap: 10px; white-space: nowrap; } .cuts input { flex: 1; min-width: 0; } .cuts output { min-width: 3em; text-align: right; } .helps { margin: 10px 0 0; } .helps .btn { flex: 1 1 118px; padding-inline: 8px; text-align: center; } .helps [aria-pressed="true"] b { color: inherit; }
 .rpgrid { border-collapse: collapse; width: 100%; max-width: 720px; }
 .rpgrid th, .rpgrid td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .rpgrid thead th { color: var(--dim); font-weight: 500; font-size: 14px; } .rpgrid tbody th { text-align: left; font-weight: 600; }
