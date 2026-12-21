@@ -214,7 +214,7 @@ class View {
     this.cv = h('canvas', { 'aria-label': '매치 지도' }); this.tl = h('canvas', { role: 'slider', tabindex: 0, 'aria-label': '매치 시간' });
     this.box = h('.map', {}, this.cv);
     this.tools = h('.tools', {}, toggle('name', '이름'), toggle('trail', '동선'), toggle('route', '전체 경로', () => this.wide()), toggle('shot', '사격'), toggle('nade', '투척'), toggle('dead', '사망'), (this.followBtn = h('button.btn', { 'aria-pressed': false, onclick: () => this.setFollow(!this.follow) }, '팀 고정')), tool('pen', '그리기'), (this.wipe = h('button.btn', { hidden: true, onclick: () => { this.draw = []; this.wipe.hidden = true; this.paint(); } }, '그림 지우기')), tool('rule', '거리'), fullButton(), gear());
-    this.card = h('.card', { hidden: true }); this.filmBox = h('.film', { hidden: true }); this.vs = h('.vs');
+    this.card = h('.card', { hidden: true }); this.filmBox = h('.film', { hidden: true }); this.filmBar = this.filmGrip(); this.vs = h('.vs');
     this.teamsEl = h('.teams'); this.squad = h('.squad'); this.pane = h('.pane'); this.tabs = h('.tabs', { role: 'tablist' });
     const more = h('button.more-teams', { 'aria-expanded': false, onclick: () => { const on = this.left.classList.toggle('all'); more.setAttribute('aria-expanded', on); more.textContent = on ? '접기' : `${m.teams.length}팀 모두 보기`; } }, `${m.teams.length}팀 모두 보기`);
     this.left = h('.left', {}, h('header.event', {}, SAVED && !DESK.home ? h('button.back', { onclick: () => DESK.open() }, '열기') : h('a.back', SAVED ? { href: '#', onclick: (e) => { e.preventDefault(); DESK.home(); } } : { href: listHref() }, h('b', { 'aria-hidden': 'true' }, '‹'), '목록'), h('div', {}, h('small', {}, `${MODES[m.mode] ?? m.mode} ${TYPES[m.type] ?? ''} · ${new Date(m.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`), h('h1', {}, m.mapName), !DESK && h('button.save', { onclick: (e) => this.save(e.currentTarget) }, '다운로드'))),
@@ -666,12 +666,38 @@ class View {
   openFilm(v, el, key, close, bad) {
     this.closeFilm();
     const saved = localStorage.getItem(key), f = this.film = { v, key, close, offset: saved === null ? null : Number(saved) }, on = (k, fn) => v.addEventListener(k, () => { if (this.film === f) fn(); });
-    this.filmBox.replaceChildren(el); this.filmBox.hidden = false; if (f.offset !== null && v.max < this.rate) this.setRate(v.max);
+    this.filmBox.replaceChildren(this.filmBar, el, this.filmSize); this.filmBox.hidden = false; this.placeFilm(); if (f.offset !== null && v.max < this.rate) this.setRate(v.max);
     on('error', () => toast(bad));
     // 영상 쪽 조작도 지도에 반영한다
     on('seeked', () => { if (f.offset !== null && !this.playing) this.seek(v.currentTime * 10 + f.offset, true); });
     on('play', () => { if (f.offset !== null && !this.playing) { this.setRate(1); this.play(true); } }); on('pause', () => { if (f.offset !== null && this.playing && !v.ended) this.play(false); });
     on('loadedmetadata', () => this.syncFilm(true)); this.side();
+  }
+  // 영상 창: 위 막대를 끌면 옮기고, 모서리를 끌면 크기를 바꾼다. 자리는 판이 바뀌어도 그대로 둔다
+  filmGrip() {
+    const box = this.filmBox, drag = (el, move) => el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button') || matchMedia('(max-width: 760px)').matches) return;
+      e.preventDefault(); el.setPointerCapture(e.pointerId); const r = box.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+      box.classList.add('moving');
+      el.onpointermove = (ev) => { move(r, ev.clientX - x0, ev.clientY - y0); };
+      el.onpointerup = el.onpointercancel = () => { el.onpointermove = el.onpointerup = el.onpointercancel = null; box.classList.remove('moving'); localStorage.setItem('filmPos', JSON.stringify(this.filmPos)); };
+    });
+    const bar = h('.film-bar', { title: '끌어서 옮기기, 두 번 눌러 처음 자리로', ondblclick: () => { localStorage.removeItem('filmPos'); this.placeFilm(); } }, h('span', {}, '⠿ 영상'), h('button', { 'aria-label': '영상 닫기', title: '영상 닫기', onclick: () => this.closeFilm() }, '✕'));
+    this.filmSize = h('.film-size', { title: '끌어서 크기 바꾸기' });
+    drag(bar, (r, dx, dy) => this.placeFilm({ x: r.left + dx, y: r.top + dy, w: r.width }));
+    drag(this.filmSize, (r, dx) => this.placeFilm({ x: r.left, y: r.top, w: r.width + dx }));
+    addEventListener('resize', () => this.placeFilm(), { signal: this.live.signal });
+    return bar;
+  }
+  // 저장한 자리가 없으면 원래처럼 지도 오른쪽 아래. 화면 밖으로는 못 나가게 한다
+  placeFilm(p) {
+    const box = this.filmBox, s = box.style;
+    if (!p) { try { p = JSON.parse(localStorage.getItem('filmPos')); } catch { p = null; } }
+    if (!p || matchMedia('(max-width: 760px)').matches) { this.filmPos = null; s.position = s.left = s.top = s.width = ''; return; }
+    // 자리는 화면 픽셀로 저장하고, 화면 배율(--z)이 걸린 안쪽 단위로 바꿔 넣는다
+    const z = Number(getComputedStyle(box.parentElement).zoom) || 1, w = Math.round(Math.max(240, Math.min(p.w, innerWidth - 16))), hh = box.offsetHeight * z || w * 9 / 16 + 24;
+    this.filmPos = { x: Math.round(Math.max(0, Math.min(p.x, innerWidth - w))), y: Math.round(Math.max(0, Math.min(p.y, innerHeight - Math.min(hh, innerHeight)))), w };
+    Object.assign(s, { position: 'fixed', left: `${this.filmPos.x / z}px`, top: `${this.filmPos.y / z}px`, width: `${w / z}px` });
   }
   closeFilm() { if (!this.film) return; this.film.close(); this.film = null; this.filmBox.replaceChildren(); this.filmBox.hidden = true; localStorage.removeItem(`tube:${this.m.id}`); this.side(); }
   syncFilm(jump) {
