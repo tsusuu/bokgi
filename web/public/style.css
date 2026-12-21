@@ -132,7 +132,7 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
 .rp header { flex-wrap: wrap; } .rp header h1 { flex: 1; white-space: nowrap; } .rp header select { background: var(--raise); border: 0; border-radius: 6px; padding: 7px 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .chips .full { align-self: center; margin-left: 6px; font-size: .9em; }
-.rp { accent-color: var(--ours); } .rp .set label { white-space: nowrap; } .rp .set { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; } .rp .set input { flex: 1; } .rp .set output { min-width: 11em; text-align: right; font-weight: 600; }
+.rp { accent-color: var(--ours); } .rp .set label { white-space: nowrap; } .rp .set { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; } .rp .set input { flex: 1; min-width: 0; } .rp .set output { min-width: 11em; text-align: right; font-weight: 600; }
 .heatbox { overflow-x: auto; margin-top: 16px; } .heat { border-collapse: separate; border-spacing: 2px; width: 100%; font-variant-numeric: tabular-nums; }
 .heat th { color: var(--dim); font-weight: 500; font-size: 12px; white-space: nowrap; padding: 2px; } .heat thead th { text-align: center; } .heat thead tr:first-child th { color: var(--ink); font-size: 14px; } .heat td { padding: 0; } .heat th, .heat td { border: 0; }
 .heat th:nth-child(5n+2), .heat td:nth-child(5n+2) { padding-left: 10px; } .heat thead tr:first-child > * { padding-left: 2px; }
