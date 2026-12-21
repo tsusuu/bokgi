@@ -15,7 +15,7 @@ async function far(req, base, path) {
 }
 let screen = null;
 const CSP = fs.readFileSync(path.join(WEB, '_headers'), 'utf8').match(/Content-Security-Policy: (.*)/)[1];
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const shown = new Map(), waiting = []; // 창마다 보여 줄 판, 켜지기 전에 열라고 받은 파일과 주소
 let started = false; // 화면을 내줄 준비가 끝났는지. app.isReady()는 화면을 받는 동안에도 참이라 그때 창을 열면 빈 창이 된다
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
