@@ -220,7 +220,7 @@ const upTo = (n, top, unit) => `${n}${unit}${n === top ? '+' : ''}`;
 // 3D 예상도: 세 축은 등수·킬·어시스트, 색과 글자는 예상 등락. 어시스트 한 층씩 펼쳐 본다
 function cube({ value, picked, pick, show }) {
   const D = 2, K = TOP.kills, A = TOP.assists, el = h('canvas.cube', { tabindex: 0, role: 'img' }), ctx = el.getContext('2d');
-  const sheet = h('canvas', { width: 320, height: 100 }), pen = sheet.getContext('2d'), ink = '#edf2ee', dim = '#a3b7b5', bg = '#1b292d', gold = '#ffd23f';
+  const sheet = h('canvas', { width: 16, height: K + 1 }), pen = sheet.getContext('2d'), ink = '#edf2ee', dim = '#a3b7b5', bg = '#1b292d', gold = '#ffd23f';
   let W = 0, H, small, yaw = .3, pitch = .62, drag = null, hover = null, project, plane;
   const stops = [[-30, 214, 62, 60], [-14, 240, 112, 88], [0, 250, 196, 170], [0, 200, 236, 206], [16, 104, 205, 148], [40, 42, 160, 112]];
   const tint = (v) => { const z = v - Math.sign(v) * JUMP; let j = v < 0 ? 1 : 4; while (j < stops.length - 1 && z > stops[j][0] && !(v < 0 && j === 2)) j++; const a = stops[j - 1], b = stops[j], t = Math.max(0, Math.min(1, (z - a[0]) / (b[0] - a[0]))); return [1, 2, 3].map((i) => Math.round(a[i] + (b[i] - a[i]) * t)); };
@@ -235,12 +235,12 @@ function cube({ value, picked, pick, show }) {
     plane = (x, y, n) => { const p = (x - mx) / scale, q = ((my - y) / scale - cp * tall * (n / A - .5)) / sp; return [Math.round(((c * p - s * q) / 4.8 + .5) * 16 + .5), Math.round(((s * p + c * q) / 3 + .5) * (K + 1) - .5)]; };
   }
   function layer(n, alpha) {
-    // 판 색은 작은 그림으로 만들어 기울여 붙인다. 가장자리 반 칸은 끝 칸의 값
-    const pic = pen.createImageData(sheet.width, sheet.height), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-    for (let j = 0, o = 0; j < pic.height; j++) for (let i = 0; i < pic.width; i++, o += 4) { const c = tint(value(clamp(.5 + 16 * (i + .5) / pic.width, 1, 16), clamp((K + 1) * (j + .5) / pic.height - .5, 0, K), n)); pic.data[o] = c[0]; pic.data[o + 1] = c[1]; pic.data[o + 2] = c[2]; pic.data[o + 3] = 255; }
+    // 판 색은 한 칸이 한 점인 그림으로 만들어 기울여 붙인다
+    const pic = pen.createImageData(16, K + 1);
+    for (let i = 0; i < 16 * (K + 1); i++) pic.data.set([...tint(value(1 + i % 16, Math.floor(i / 16), n)), 255], i * 4);
     pen.putImageData(pic, 0, 0);
     const o = project(.5, -.5, n), a = project(16.5, -.5, n), b = project(.5, K + .5, n), w = sheet.width, t = sheet.height;
-    ctx.save(); ctx.transform((a[0] - o[0]) / w, (a[1] - o[1]) / w, (b[0] - o[0]) / t, (b[1] - o[1]) / t, ...o);
+    ctx.save(); ctx.imageSmoothingEnabled = false; ctx.transform((a[0] - o[0]) / w, (a[1] - o[1]) / w, (b[0] - o[0]) / t, (b[1] - o[1]) / t, ...o);
     ctx.globalAlpha = alpha; ctx.drawImage(sheet, 0, 0); ctx.restore();
     path(ctx, [o, a, project(16.5, K + .5, n), b], true); ctx.strokeStyle = `rgba(237,242,238,${alpha === 1 ? .8 : .35})`; ctx.lineWidth = 1; ctx.stroke();
   }
