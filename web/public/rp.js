@@ -33,7 +33,8 @@ export function bands(rows) {
 
 // 등락 추정. 기록을 보면 오르면 +15부터, 떨어지면 -15부터 시작하고(그 사이 값이 거의 없다) 거기에 등수·킬·어시스트·시작 점수 몫이 붙는다.
 // 킬은 4, 어시스트는 3부터 더 해도 거의 같다. 등수가 낮을수록(6등까지) 킬·어시스트 몫이 크다
-const JUMP = 15, NEED = 60, terms = (s, rank, k, a) => { const m = Math.min(rank, 6) + 2; return [1, rank, Math.max(rank - 4, 0), Math.max(rank - 7, 0), (s - 2500) / 100, Math.min(k, 4) * m, Math.min(a, 3) * m]; };
+export const JUMP = 15;
+const NEED = 60, terms = (s, rank, k, a) => { const m = Math.min(rank, 6) + 2; return [1, rank, Math.max(rank - 4, 0), Math.max(rank - 7, 0), (s - 2500) / 100, Math.min(k, 4) * m, Math.min(a, 3) * m]; };
 export const TOP = { kills: 4, assists: 3 };
 const dot = (x, w) => x.reduce((n, v, i) => n + v * w[i], 0);
 // 연립방정식(가우스 소거)
