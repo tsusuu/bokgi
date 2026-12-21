@@ -68,7 +68,9 @@ ol, ul { list-style: none; }
 .parts { grid-column: 1 / 3; display: flex; gap: 6px; margin-top: 3px; }
 .parts img, .parts i, .kit img, .kit i { display: block; width: 34px; height: 34px; padding: 3px; margin: 0; border-radius: 4px; background: #c3ceca; color: #1d2420; font: 600 12px/28px 'IBM Plex Sans KR', sans-serif; text-align: center; }
 .kit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); } .kit b { width: 34px; font-weight: 500; color: var(--dim); } .kit span { display: flex; align-items: center; gap: 4px; font: 600 16px/1 var(--num); } .kit img, .kit i { width: 25px; height: 25px; font-size: 10.5px; line-height: 19px; }
-.film { grid-area: mid; place-self: end; width: min(60%, 520px); background: #000; overflow: hidden; } .film video, .film iframe { display: block; width: 100%; border: 0; } .film iframe { aspect-ratio: 16 / 9; }
+.film { grid-area: mid; place-self: end; width: min(60%, 520px); background: #000; overflow: hidden; position: relative; z-index: 4; box-shadow: 0 6px 24px rgb(0 0 0 / .5); }
+.film-bar { display: flex; justify-content: space-between; align-items: center; height: 24px; padding: 0 2px 0 8px; background: var(--b); font-size: 12px; font-weight: 600; cursor: move; user-select: none; -webkit-user-select: none; touch-action: none; } .film-bar button { width: 24px; height: 24px; } .film-bar button:hover { background: rgb(0 0 0 / .25); }
+.film-size { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--y) 50%); opacity: .8; } .film.moving iframe, .film.moving video { pointer-events: none; } .film video, .film iframe { display: block; width: 100%; border: 0; } .film iframe { aspect-ratio: 16 / 9; }
 .side { grid-area: side; align-self: start; max-height: 100%; display: flex; flex-direction: column; background: var(--panel); } .side.shut .pane { display: none; }
 .tabs { flex: none; display: flex; background: var(--b); font-size: 13px; font-weight: 600; } .tabs button { flex: 1 0 auto; padding: 7px 6px; text-align: center; white-space: nowrap; }
 .tabs button[aria-selected=true] { background: var(--y); color: #111820; }
@@ -87,6 +89,7 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
 .lanes { width: 100%; display: block; margin: 8px 0 2px; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: pan-y; } .lanes text { font-size: 11px; fill: var(--dim); } .lanes .g { font-weight: 600; } .lanes .bg { fill: rgb(255 255 255 / .08); } .lanes .dn { fill: url(#hatch); }
 .lanes .w { font-size: 10.5px; font-weight: 600; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: rgb(10 14 20 / .75); stroke-width: 2.5px; } .lanes .n { font-size: 10.5px; font-weight: 600; fill: #fff; text-anchor: middle; } .lanes .hit { fill: #fff; } .lanes .x { font-size: 10px; text-anchor: middle; } .lanes .ax { stroke: rgb(255 255 255 / .12); } .lanes .now { stroke: #fff; stroke-width: 1.5; }
 .bar { height: 8px; background: var(--raise); border-radius: 2px; } .bar i { display: block; height: 100%; background: var(--ours); border-radius: 2px; }
+.feed { max-height: 260px; overflow-y: auto; margin: 6px 0; scrollbar-width: thin; } .feed .row { font-size: 13px; padding: 4px 8px; }
 .link { display: flex; gap: 8px; margin-bottom: 12px; } .link input { flex: 1; min-width: 0; background: rgb(0 0 0 / .35); border: 1px solid var(--line); padding: 6px 10px; }
 .time { grid-area: time; background: var(--k); padding: 8px 14px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; }
 .play { display: grid; gap: 6px; } .play output { display: none; } .play .btn { min-width: 58px; text-align: center; }
@@ -102,7 +105,7 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
   .left:not(.all) .teams .over { display: none; } .more-teams { display: block; flex: none; background: var(--b); text-align: center; font-size: 12px; font-weight: 600; padding: 7px 4px; }
   .vs { display: none; } .clk { grid-area: map; margin: 8px; padding: 3px 10px; }
   .tools { grid-area: map; align-self: end; justify-self: stretch; flex-wrap: nowrap; overflow-x: auto; padding: 0 8px 8px; scrollbar-width: none; } .tools .btn { flex: none; }
-  .card, .film { grid-area: map; margin: 0 8px 48px; } .card { justify-self: end; width: calc(100% - 268px); padding: 8px 10px; z-index: 2; } .card .more { display: none; }
+  .card, .film { grid-area: map; margin: 0 8px 48px; } .film-bar { cursor: default; } .film-size { display: none; } .card { justify-self: end; width: calc(100% - 268px); padding: 8px 10px; z-index: 2; } .card .more { display: none; }
   .squad { grid-template-columns: repeat(2, minmax(0, 1fr)); } .squad button { grid-template-columns: 62px 1fr 28px; }
   .game-view > .time { grid-template-columns: 100%; position: sticky; top: 0; z-index: 3; gap: 6px; padding: 6px 10px; background: #0b1018; } .play { display: flex; align-items: center; } .play output { display: block; font: 700 22px/1 var(--num); min-width: 52px; } .play .btn { flex: 1; } .time canvas { height: 84px; }
   .wide { display: none; } .side { max-height: none; background: none; } .pane { overflow: visible; }
