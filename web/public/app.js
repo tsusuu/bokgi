@@ -265,7 +265,7 @@ function surface({ value, top, picked, pick, show }) {
           const i = (k * V + v) * stride + u;
           const z = raw[i] = mix(a, b, v / V);
           // Bridge the ±JUMP gap only in the drawing. Never use this height as a label.
-          const score = height[i] = z + JUMP * Math.tanh(z / 3.4);
+          const score = height[i] = z + JUMP * Math.tanh(z / 9);
           low = Math.min(low, score);
           high = Math.max(high, score);
         }
@@ -277,10 +277,8 @@ function surface({ value, top, picked, pick, show }) {
   }
 
   const stops = [
-    [-30, 123, 14, 63], [-20, 202, 37, 69], [-13, 249, 64, 66],
-    [-6, 255, 114, 76], [-2, 255, 147, 95], [0, 255, 233, 179],
-    [2, 127, 241, 167], [7, 86, 231, 158], [16, 21, 208, 151],
-    [28, 0, 154, 121], [39, 7, 107, 100]
+    [-30, 214, 62, 60], [-14, 240, 112, 88], [-4, 246, 176, 148], [0, 246, 236, 214],
+    [4, 188, 232, 196], [16, 104, 205, 148], [40, 42, 160, 112]
   ];
   function tint(i, light, shine) {
     const z = raw[i];
@@ -316,11 +314,11 @@ function surface({ value, top, picked, pick, show }) {
         const dz = (height[p] - height[q]) * gain * nz * stride / ((q - p) * across);
         const n = 1 / Math.sqrt(1 + dx * dx + dz * dz);
         const sheen = Math.pow(Math.max(0, (.41 * dx + .87 - .27 * dz) * n), 45);
-        const light = .72 + .31 * (1 - .04 * dx - .12 * dz) * n;
-        tint(i, light, 27 * sheen);
+        const light = .88 + .13 * (1 - .04 * dx - .12 * dz) * n;
+        tint(i, light, 12 * sheen);
       }
     }
-    const left = small ? 44 : 58, right = small ? 33 : 46;
+    const left = small ? 46 : 64, right = small ? 36 : 52;
     const up = small ? 33 : 46, down = small ? 32 : 41;
     const a = (W - left - right) / (2 * halfWidth), b = (H - up - down) / (base - roof);
     const sx = Math.min(a, b * 2.06), sy = Math.min(b, a * 1.32);
@@ -350,8 +348,6 @@ function surface({ value, top, picked, pick, show }) {
     const zScale = 1 / Math.sqrt(zx * zx + zy * zy + 1e-10);
     // Distances in screen pixels keep foreshortened lines fine. Fade subpixel cells.
     const su = U / Math.sqrt(px * px + py * py), sv = V / Math.sqrt(qx * qx + qy * qy);
-    const fu = Math.min(1, su / 15), fv = Math.min(1, sv / 22);
-    const columns = small ? 2 : 3, rows = small ? 2 : 5;
     const x0 = Math.ceil(Math.min(ax, x[b], x[c]) - .5), x1 = Math.floor(Math.max(ax, x[b], x[c]) - .5);
     const y0 = Math.ceil(Math.min(ay, y[b], y[c]) - .5), y1 = Math.floor(Math.max(ay, y[b], y[c]) - .5);
     const data = pixels.data, width = pixels.width;
@@ -367,12 +363,9 @@ function surface({ value, top, picked, pick, show }) {
         const u = u0 + ux * p, v = v0 + vz * q, z = z0 + z1 * p + z2 * q;
         cells[pos] = 1 + Math.round(u) + Math.round(v) * 16;
         const w = 1 - p - q, o = pos * 4;
-        const gu = Math.round(u * columns), gv = Math.round(v * rows);
-        const du = Math.abs(u - gu / columns) * su, dv = Math.abs(v - gv / rows) * sv;
-        const lineU = gu % columns ? .30 * fu : .49;
-        const lineV = gv % rows ? .30 * fv : .49;
-        const meshU = Math.max(0, Math.min(1, 1.28 - du)) * lineU;
-        const meshV = Math.max(0, Math.min(1, 1.28 - dv)) * lineV;
+        const du = Math.abs(u - Math.round(u)) * su, dv = Math.abs(v - Math.round(v)) * sv;
+        const meshU = Math.max(0, Math.min(1, 1.28 - du)) * .2;
+        const meshV = Math.max(0, Math.min(1, 1.28 - dv)) * .2;
         const light = 1 - Math.max(meshU, meshV);
         const gleam = 65 * Math.max(0, Math.min(1, 1.85 - Math.abs(z) * zScale));
         data[o] = (red[a] * w + red[b] * p + red[c] * q) * light + gleam;
@@ -489,7 +482,7 @@ function surface({ value, top, picked, pick, show }) {
 
     // Project each tick outwards in screen space. Reserve the measured rectangle,
     // including a gutter, before accepting lower priority labels or the callout.
-    const labels = [], candidates = [], size = small ? 11 : 13;
+    const labels = [], candidates = [], size = small ? 12 : 15;
     function tick(text, pos, normal, priority, color, bold = false, gap = 8, side = 0) {
       candidates.push({ text, pos, normal, priority, color, bold, gap, side });
     }
@@ -546,9 +539,9 @@ function surface({ value, top, picked, pick, show }) {
   function tag(q, labels, inspecting) {
     const i = index(...q), [a, b] = point(i);
     const label = (inspecting ? q[0] + '등 · ' + kills(q[1]) + '   ' : '') + textValue(q);
-    font(small ? 13 : 16, 780);
+    font(small ? 15 : 20, 780);
     const w = Math.ceil(ctx.measureText(label).width / 2) + (small ? 9 : 12);
-    const h = small ? 12 : 15, offset = small ? 19 : 27;
+    const h = small ? 13 : 18, offset = small ? 19 : 27;
     let tx = clamp(a, w + 3, W - w - 3), ty = clamp(b - h - offset, h + 2, H - h - 2);
     // Move the badge inwards before hiding a tick, especially at the left height scale.
     const inward = a < W / 2 ? 1 : -1;
@@ -593,8 +586,7 @@ function surface({ value, top, picked, pick, show }) {
     ctx.drawImage(layer, 0, 0, W, H);
     rim();
     for (const [start, step, length] of [[index(1, q[1]), 1, nx], [index(q[0], 0), stride, nz]]) {
-      curve(start, step, length, 'rgba(17,48,49,.42)', 2.7);
-      curve(start, step, length, 'rgba(255,255,228,.92)', 1.2);
+      curve(start, step, length, 'rgba(27,41,45,.85)', 2);
     }
     const inspecting = q[0] !== selection[0] || q[1] !== selection[1];
     if (inspecting) {
@@ -605,6 +597,22 @@ function surface({ value, top, picked, pick, show }) {
       }
     }
     const badge = tag(q, labels, inspecting);
+    // 고른 킬 줄과 등수 줄을 따라 예상 등락
+    const taken = [badge, ...labels];
+    font(small ? 12 : 15, 750);
+    for (const p of [...[1, 16, 4, 12, 8, 10, 6, 14, 2].map(r => [r, q[1], q[2]]), ...[K, 0, 2, 1, 3].map(k => [q[0], k, q[2]])]) {
+      const i = index(...p), text = textValue(p), w = ctx.measureText(text).width / 2 + 5, h = small ? 9 : 11;
+      const [a, b] = point(i), cx = clamp(a, w, W - w), cy = b - h - 5;
+      if (!visible(i) || cy < h || intersects(taken, cx, cy, w, h) || intersects([badge], a, b, 4, 4)) continue;
+      taken.push({ a: cx, b: cy, w, h });
+      dot([a, b], 3.2, bg);
+      ctx.strokeStyle = bg;
+      ctx.lineWidth = 4;
+      ctx.strokeText(text, cx, cy);
+      ctx.fillStyle = ink;
+      ctx.fillText(text, cx, cy);
+    }
+    font(small ? 12 : 15);
 
     for (const { a, b, w, h, text, size, bold, color } of labels) {
       if (intersects([badge], a, b, w, h)) continue;
@@ -776,10 +784,10 @@ async function rpPage() {
   function graph() {
     if (!model) return [h('p.dim', {}, '기록이 더 쌓이면 표시')];
     const { at, exact, rows, lo, hi } = model; score = Math.min(hi, Math.max(lo, score));
-    const out = h('output', { for: 'rp' }), table = h('table.heat'), line = h('.rpline'), chips = h('.chips'), read = h('.read', { 'aria-live': 'polite' });
-    const cuts = [['등수', 1, 16], ['킬', 0, TOP.kills], ['어시스트', 0, TOP.assists]].map(([name, min, max], i) => { const el = h('input', { type: 'range', min, max, 'aria-label': name, oninput: () => { sel = sel.with(i, Number(el.value)); if (i === 2) solid.fresh(); else solid.paint(); } }); return { name, el }; });
+    const out = h('output', { for: 'rp' }), table = h('table.heat'), line = h('.rpline'), chips = h('.chips'), helps = h('.chips.helps', { role: 'group', 'aria-label': '어시스트' }), read = h('.read', { 'aria-live': 'polite' });
+    const cuts = [['등수', 1, 16], ['킬', 0, TOP.kills]].map(([name, min, max], i) => { const el = h('input', { type: 'range', min, max, 'aria-label': name, oninput: () => { sel = sel.with(i, Number(el.value)); solid.paint(); } }); return { name, el, out: h('output') }; });
     const solid = tab === 'cube' && surface({ value: (...q) => exact(score, ...q), top: Math.ceil(Math.max(exact(lo, 1, TOP.kills, TOP.assists), -exact(hi, 16, 0, 0)) / 10) * 10, picked: () => sel, pick: (q) => { sel = q; },
-      show: (r, k, a) => { cuts.forEach(({ el }, i) => { el.value = sel[i]; }); const v = at(score, r, k, a); read.replaceChildren(h('span', {}, `${r}등 · ${upTo(k, TOP.kills, '킬')} · ${upTo(a, TOP.assists, '어시스트')}`), h(`b.${tone(v)}`, {}, signed(v)), h('span.dim', {}, `${score} → ${score + v}점${same(rows, r, k, a, 1).length ? '' : ' · 비슷한 기록 없음'}`)); } });
+      show: (r, k, a) => { cuts.forEach(({ el, out }, i) => { el.value = sel[i]; out.textContent = i ? upTo(sel[i], TOP.kills, '킬') : `${sel[i]}등`; }); redraw(helps, [...Array(TOP.assists + 1).keys()].map((n) => { const d = at(score, sel[0], sel[1], n); return h('button.btn', { 'aria-pressed': n === sel[2] ? 'true' : 'false', onclick: () => { sel = sel.with(2, n); solid.fresh(); } }, `${upTo(n, TOP.assists, '어시스트')} `, h(`b.${tone(d)}`, {}, signed(d))); })); const v = at(score, r, k, a); read.replaceChildren(h('span', {}, `${r}등 · ${upTo(k, TOP.kills, '킬')} · ${upTo(a, TOP.assists, '어시스트')}`), h(`b.${tone(v)}`, {}, signed(v)), h('span.dim', {}, `${score} → ${score + v}점${same(rows, r, k, a, 1).length ? '' : ' · 비슷한 기록 없음'}`)); } });
     const paint = () => { // 점수를 끄는 동안에는 그래프만 다시 그린다
       out.textContent = `${score}점 · ${tierOf(score).sub}`;
       redraw(chips, FLOORS.map(([t, f], i) => [t, Math.max(lo, f), Math.min(hi, FLOORS[i + 1]?.[1] ?? hi)]).filter(([, a, b]) => a < b).map(([t, a, b]) => h('button.btn', { 'aria-pressed': tierOf(score).tier === t ? 'true' : 'false', onclick: () => { pickScore(Math.round((a + b) / 20) * 10); bar.value = score; paint(); } }, t)));
@@ -808,7 +816,7 @@ async function rpPage() {
     const bar = h('input', { type: 'range', id: 'rp', min: lo, max: hi, step: 10, oninput: () => { pickScore(Number(bar.value)); paint(); } }); bar.value = score;
     paint();
     return [h('.set', {}, h('label', { for: 'rp' }, '시작 점수'), bar, out),
-      chips, solid ? [read, solid.el, h('.cuts', {}, cuts.map(({ name, el }) => h('label', {}, name, el)))] : [h('.heatbox', {}, table), line],
+      chips, solid ? [read, solid.el, h('.cuts', {}, cuts.map(({ name, el, out }) => h('label', {}, name, el, out))), helps] : [h('.heatbox', {}, table), line],
       h('p.dim.note', {}, `${rows.length}판으로 추정 · 오차 중간값 ${model.off}점 · 오르내림 ${Math.round(model.hit * 100)}% 일치 · 시작 점수 100점마다 ${signed(Math.round(model.per * 10) / 10)}점 · ${solid ? '끌어서 회전' : '흐린 칸은 비슷한 기록 없음 · 점은 실제 기록'}`)];
   }
   const steps = () => [h('table.rpgrid.cmp', {}, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '단계'), h('th', { scope: 'col' }, '판'), RANKS.map((rk) => h('th', { scope: 'col' }, rk[0])), h('th', { scope: 'col' }, '오르는 등수'))),
