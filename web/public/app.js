@@ -217,115 +217,554 @@ async function open(id, at, whose, share) {
 // 점수 기준표: 내 점수에서 등수×킬×어시스트마다 예상 등락(그래프)과, 단계별 실제 평균(단계별 비교)
 const signed = (v) => (v == null ? '-' : v > 0 ? `+${v}` : `${v}`), tone = (v) => (v == null ? 'dim' : v > 0 ? 'good' : 'foe');
 const upTo = (n, top, unit) => `${n}${unit}${n === top ? '+' : ''}`;
-// 3D 예상도: 바닥은 등수×킬, 높이와 색은 예상 등락. 어시스트와 시작 점수를 바꾸면 지형이 움직인다. WebGL로 그린 뒤 글자를 얹는다
-let relief = null;
-function reliefOf() { // 그래픽 자원은 하나만 만들어 돌려 쓴다. 그래픽 카드가 자원을 잃으면 다음에 새로 만든다
-  if (relief) return relief;
-  const el = h('canvas'), gl = el.getContext('webgl2', { alpha: true, antialias: true, preserveDrawingBuffer: true }); if (!gl) return null;
-  const VS = `#version 300 es
-    in vec3 p; in vec3 n; in vec2 e; uniform vec4 rot; uniform vec4 fit; uniform vec3 size; out vec3 N; out vec3 P; out vec2 E;
-    vec3 turn(vec3 q) { float x = q.x * rot.x - q.z * rot.y, w = q.x * rot.y + q.z * rot.x; return vec3(x, q.y * rot.z - w * rot.w, q.y * rot.w + w * rot.z); }
-    void main() { vec3 q = turn(vec3(p.x, p.y / size.z * size.y, p.z)); float w = 1. - q.z / size.x; N = turn(n); P = p; E = e; gl_Position = vec4((q.xy - fit.xy * w) * fit.zw, -q.z / 5. * w, w); }`;
-  const FS = `#version 300 es
-    precision highp float; in vec3 N; in vec3 P; in vec2 E; out vec4 o;
-    vec3 ramp(float v) { float t = clamp(abs(v) / 48., 0., 1.); vec3 mid = vec3(.93, .91, .84); return v > 0. ? mix(mix(mid, vec3(.36, .86, .62), smoothstep(0., .5, t)), vec3(.0, .78, .56), smoothstep(.4, 1., t)) : mix(mix(mid, vec3(1., .56, .40), smoothstep(0., .5, t)), vec3(.93, .17, .22), smoothstep(.4, 1., t)); }
-    float rule(float x) { float w = fwidth(x); return (1. - smoothstep(w * .5, w * 1.5, abs(fract(x + .5) - .5))) * clamp(.35 / w, 0., 1.); }
-    void main() {
-      vec3 n = normalize(N), l = normalize(vec3(-.45, .75, .55)), c = ramp(E.x); float d = max(dot(n, l), 0.), s = pow(max(dot(n, normalize(l + vec3(0., 0., 1.))), 0.), 40.);
-      if (E.y < .5) { float r = (P.z / 3. + .5) * 15., k = (P.x / 2.1 + .5) * 8.; c = c * (.50 + .62 * d) + s * .16; c = mix(c, c * .62, max(rule(r), rule(k)) * .6); }
-      else { float t = clamp((P.y - E.x) / -60., 0., 1.); c = mix(c * .62, vec3(.12, .19, .21), smoothstep(0., .75, t)) * (.72 + .5 * d); c = mix(c, vec3(.75), rule(P.y / 20.) * .13); }
-      o = vec4(c, 1.);
-    }`;
-  const make = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const prog = gl.createProgram(); gl.attachShader(prog, make(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, make(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog); gl.enable(gl.DEPTH_TEST);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-  [['p', 3, 0], ['n', 3, 12], ['e', 2, 24]].forEach(([name, n, at]) => { const i = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 32, at); });
-  const uni = (name) => gl.getUniformLocation(prog, name), [rot, fit, size] = ['rot', 'fit', 'size'].map(uni); let count = 0;
-  el.addEventListener('webglcontextlost', () => { relief = null; });
-  return relief = { el,
-    load(points, index) { gl.bufferData(gl.ARRAY_BUFFER, points, gl.DYNAMIC_DRAW); if (index) { gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW); count = index.length; } },
-    draw(w, t, r, f, s) { if (el.width !== w || el.height !== t) { el.width = w; el.height = t; } gl.viewport(0, 0, w, t); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.uniform4f(rot, ...r); gl.uniform4f(fit, ...f); gl.uniform3f(size, ...s); gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0); } };
-}
+// 3D 예상도: 바닥은 등수×킬, 높이와 색은 예상 등락. 어시스트와 시작 점수를 바꾸면 곡면이 움직인다
+// shortcut: 오름과 떨어짐 사이(±15)는 완만하게 이어 그려 경계 근처 높이는 추정값과 다르다. 글자는 항상 추정값
 function surface({ value, top, picked, pick, show }) {
-  const W = 860, H = 520, D = 2, NR = 240, NK = 96, K = TOP.kills, TALL = 0.72, EYE = 7, el = h('canvas.cube', { width: W * D, height: H * D, tabindex: 0, role: 'img' }), g = el.getContext('2d'), gpu = reliefOf();
-  let yaw = -1, pitch = 0.46, zoom = 1, mid = [0, 0], over = null, from = null, now = null, goal = null, frame = 0;
-  // shortcut: 오름·떨어짐 경계의 건너뜀(±15)은 좁은 비탈로 이어 그린다. 경계에서 1점 안쪽 칸은 높이가 실제 추정보다 낮게 보이고, 글자는 항상 추정값이다
-  const drawn = (r, k) => { const v = value(r, k, picked()[2]), z = v - JUMP * Math.sign(v); return z + JUMP * Math.tanh(z / 0.8); };
-  const spot = (r, k, v) => [(k / K - 0.5) * 2.1, v / top * TALL, ((r - 1) / 15 - 0.5) * 3];
-  const view = ([x, y, z]) => { const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(pitch), b = Math.sin(pitch), w = x * s + z * c, d = y * b + w * a, f = 1 / (1 - d / EYE); return [(x * c - z * s) * f, (y * a - w * b) * f, d]; };
-  const flat = (p) => { const [x, y, d] = view(p); return [W / 2 + (x - mid[0]) * zoom, H / 2 - (y - mid[1]) * zoom, d]; }, at = (...q) => flat(spot(...q));
-  const id = (i, j) => i * (NK + 1) + j, rim = [...Array(NR).keys()].map((i) => [i, 0]).concat([...Array(NK).keys()].map((j) => [NR, j]), [...Array(NR).keys()].map((i) => [NR - i, NK]), [...Array(NK).keys()].map((j) => [0, NK - j]));
-  const total = (NR + 1) * (NK + 1), index = () => {
-    const out = []; for (let i = 0; i < NR; i++) for (let j = 0; j < NK; j++) out.push(id(i, j), id(i + 1, j), id(i, j + 1), id(i, j + 1), id(i + 1, j), id(i + 1, j + 1));
-    for (let n = 0; n < rim.length; n++) { const a = total + n * 4; out.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); } return new Uint32Array(out);
-  };
-  const heights = () => { const out = new Float32Array(total); for (let i = 0; i <= NR; i++) for (let j = 0; j <= NK; j++) out[id(i, j)] = drawn(1 + i * 15 / NR, j * K / NK); return out; };
-  function points() { // 윗면과, 바닥까지 내려오는 옆면. 한 점은 위치 3, 법선 3, 등락, 옆면인지
-    const out = new Float32Array((total + rim.length * 4) * 8), up = TALL / top, dx = 2.1 / NK, dz = 3 / NR, x = (j) => (j / NK - 0.5) * 2.1, z = (i) => (i / NR - 0.5) * 3;
-    for (let i = 0; i <= NR; i++) for (let j = 0; j <= NK; j++) {
-      const a = Math.max(0, j - 1), b = Math.min(NK, j + 1), c = Math.max(0, i - 1), d = Math.min(NR, i + 1), v = now[id(i, j)];
-      out.set([x(j), v, z(i), -(now[id(i, b)] - now[id(i, a)]) * up / ((b - a) * dx), 1, -(now[id(d, j)] - now[id(c, j)]) * up / ((d - c) * dz), v, 0], id(i, j) * 8);
+  const D = 2, K = TOP.kills, R = 15, U = 8, V = 16;
+  const nx = R * U, nz = K * V, stride = nx + 1, count = stride * (nz + 1);
+  const el = h('canvas.cube', { width: 860 * D, height: 520 * D, tabindex: 0, role: 'img' });
+  Object.assign(el.style, { display: 'block', width: '100%', maxWidth: '860px', height: 'auto', touchAction: 'pan-y', cursor: 'grab' });
+  const ctx = el.getContext('2d'), layer = h('canvas'), mesh = layer.getContext('2d');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const ink = C.ink || '#edf2ee', dim = C.dim || '#a3b7b5', gold = C.ours || '#ffd23f';
+  const bg = '#1b292d';
+  const clamp = (x, l, r) => Math.max(l, Math.min(r, x));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const array = () => new Float32Array(count);
+  const x = array(), y = array(), depth = array(), raw = array(), height = array();
+  const red = array(), green = array(), blue = array();
+  const grid = new Float64Array(16 * (K + 1)), target = grid.slice();
+  let W, H, small, pixels, buffer, cells, project, floor, ceiling;
+  let yaw = .43, pitch = .50, dirty = true, ready = false, frame = 0, previous = 0;
+  let drag = null, hover = null, lastShow = '', lastAria = '';
+  const span = 4.5, across = 3.23, gain = 2.22 / top;
+  const X = r => span * ((r - 1) / R - .5), Z = k => across * (k / K - .5);
+  const index = (r, k) => Math.round(k * V) * stride + Math.round((r - 1) * U);
+  const point = i => [x[i] / D, y[i] / D];
+  const textValue = q => signed(Math.round(value(...q)));
+  const kills = k => upTo(k, K, '킬');
+
+  // Work in the continuous part of the fitted score. A shape-preserving Hermite
+  // spline rounds the rank breakpoints without adding peaks between samples.
+  function slope(a, b) {
+    return a * b > 0 ? 2 * a * b / (a + b) : 0;
+  }
+  function row(k, r, t) {
+    const i = k * 16 + r, a = grid[i], b = grid[i + 1], d = b - a;
+    const l = r ? slope(a - grid[i - 1], d) : d;
+    const m = r < R - 1 ? slope(d, grid[i + 2] - b) : d;
+    return mix(a, b, t) + t * (1 - t) * ((1 - t) * (l - d) + t * (d - m));
+  }
+  function shape() {
+    let low = Infinity, high = -Infinity;
+    for (let u = 0; u <= nx; u++) {
+      const r = Math.min(R - 1, Math.floor(u / U)), t = u / U - r;
+      for (let k = 0; k < K; k++) {
+        const a = row(k, r, t), b = row(k + 1, r, t);
+        for (let v = 0; v <= V; v++) {
+          const i = (k * V + v) * stride + u;
+          const z = raw[i] = mix(a, b, v / V);
+          // Bridge the ±JUMP gap only in the drawing. Never use this height as a label.
+          const score = height[i] = z + JUMP * Math.tanh(z / 3.4);
+          low = Math.min(low, score);
+          high = Math.max(high, score);
+        }
+      }
     }
-    rim.forEach(([i, j], n) => { const [p, q] = rim[(n + 1) % rim.length], side = i === p ? [0, 0, i ? 1 : -1] : [j ? 1 : -1, 0, 0]; [[i, j, 1], [i, j, 0], [p, q, 1], [p, q, 0]].forEach(([a, b, high], m) => { const v = now[id(a, b)]; out.set([x(b), high ? v : -top, z(a), ...side, v, 1], (total + n * 4 + m) * 8); }); });
-    return out;
+    floor = Math.min(-top * .65, low - 5);
+    ceiling = Math.max(top * .68, high + 3);
+    dirty = true;
   }
+
+  const stops = [
+    [-30, 123, 14, 63], [-20, 202, 37, 69], [-13, 249, 64, 66],
+    [-6, 255, 114, 76], [-2, 255, 147, 95], [0, 255, 233, 179],
+    [2, 127, 241, 167], [7, 86, 231, 158], [16, 21, 208, 151],
+    [28, 0, 154, 121], [39, 7, 107, 100]
+  ];
+  function tint(i, light, shine) {
+    const z = raw[i];
+    let j = 1;
+    while (j < stops.length - 1 && z > stops[j][0]) j++;
+    const a = stops[j - 1], b = stops[j], t = clamp((z - a[0]) / (b[0] - a[0]), 0, 1);
+    red[i] = mix(a[1], b[1], t) * light + shine;
+    green[i] = mix(a[2], b[2], t) * light + shine;
+    blue[i] = mix(a[3], b[3], t) * light + shine;
+  }
+  function prepare() {
+    const c = Math.cos(yaw), s = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const halfWidth = (Math.abs(c) * span + Math.abs(s) * across) / 2;
+    const far = (Math.abs(s) * span + Math.abs(c) * across) / 2;
+    const base = sp * far - cp * gain * floor;
+    // Ease the framing across quarter turns where the left axis changes corners.
+    let roof = Infinity;
+    for (const a of [-span / 2, span / 2]) for (const b of [-across / 2, across / 2]) {
+      const inset = halfWidth + c * a + s * b;
+      roof = Math.min(roof, -sp * (c * b - s * a) - cp * gain * ceiling + 2 * inset);
+    }
+    for (let v = 0; v <= nz; v++) {
+      for (let u = 0; u <= nx; u++) {
+        const i = v * stride + u, a = X(1 + u / U), b = Z(v / V);
+        const f = c * b - s * a, h = gain * height[i];
+        x[i] = c * a + s * b;
+        y[i] = -sp * f - cp * h;
+        depth[i] = sp * h - cp * f;
+        roof = Math.min(roof, y[i]);
+        const l = u ? i - 1 : i, r = u < nx ? i + 1 : i;
+        const p = v ? i - stride : i, q = v < nz ? i + stride : i;
+        const dx = (height[l] - height[r]) * gain * nx / ((r - l) * span);
+        const dz = (height[p] - height[q]) * gain * nz * stride / ((q - p) * across);
+        const n = 1 / Math.sqrt(1 + dx * dx + dz * dz);
+        const sheen = Math.pow(Math.max(0, (.41 * dx + .87 - .27 * dz) * n), 45);
+        const light = .72 + .31 * (1 - .04 * dx - .12 * dz) * n;
+        tint(i, light, 27 * sheen);
+      }
+    }
+    const left = small ? 44 : 58, right = small ? 33 : 46;
+    const up = small ? 33 : 46, down = small ? 32 : 41;
+    const a = (W - left - right) / (2 * halfWidth), b = (H - up - down) / (base - roof);
+    const sx = Math.min(a, b * 2.06), sy = Math.min(b, a * 1.32);
+    const mx = (W + left - right) / 2, my = (H + up - down - (base + roof) * sy) / 2;
+    project = (r, k, z) => [
+      mx + (c * X(r) + s * Z(k)) * sx,
+      my - (sp * (c * Z(k) - s * X(r)) + cp * gain * z) * sy
+    ];
+    for (let i = 0; i < count; i++) {
+      x[i] = D * (mx + sx * x[i]);
+      y[i] = D * (my + sy * y[i]);
+    }
+  }
+
+  // Rasterize at 2x directly into a transparent Canvas layer. The depth and cell
+  // buffers make the shading, occlusion and pointer hit agree even at grazing angles.
+  function triangle(a, b, c) {
+    // a is always the right-angle corner of this patch (in rank/kill space).
+    const ax = x[a], ay = y[a], bx = x[b] - ax, by = y[b] - ay, cx = x[c] - ax, cy = y[c] - ay;
+    const det = bx * cy - cx * by;
+    if (Math.abs(det) < 1e-6) return;
+    const px = cy / det, py = -cx / det, qx = -by / det, qy = bx / det;
+    const ux = (b - a) / U, vz = (c - a) / (stride * V), u0 = (a % stride) / U, v0 = Math.floor(a / stride) / V;
+    const z0 = raw[a], z1 = raw[b] - z0, z2 = raw[c] - z0;
+    const d0 = depth[a], d1 = depth[b] - d0, d2 = depth[c] - d0;
+    const zx = z1 * px + z2 * qx, zy = z1 * py + z2 * qy;
+    const zScale = 1 / Math.sqrt(zx * zx + zy * zy + 1e-10);
+    // Distances in screen pixels keep foreshortened lines fine. Fade subpixel cells.
+    const su = U / Math.sqrt(px * px + py * py), sv = V / Math.sqrt(qx * qx + qy * qy);
+    const fu = Math.min(1, su / 15), fv = Math.min(1, sv / 22);
+    const columns = small ? 2 : 3, rows = small ? 2 : 5;
+    const x0 = Math.ceil(Math.min(ax, x[b], x[c]) - .5), x1 = Math.floor(Math.max(ax, x[b], x[c]) - .5);
+    const y0 = Math.ceil(Math.min(ay, y[b], y[c]) - .5), y1 = Math.floor(Math.max(ay, y[b], y[c]) - .5);
+    const data = pixels.data, width = pixels.width;
+    for (let j = y0; j <= y1; j++) {
+      let p = (x0 + .5 - ax) * px + (j + .5 - ay) * py;
+      let q = (x0 + .5 - ax) * qx + (j + .5 - ay) * qy;
+      let pos = j * width + x0;
+      for (let i = x0; i <= x1; i++, p += px, q += qx, pos++) {
+        if (p < -1e-6 || q < -1e-6 || p + q > 1.000001) continue;
+        const d = d0 + d1 * p + d2 * q;
+        if (d < buffer[pos]) continue;
+        buffer[pos] = d;
+        const u = u0 + ux * p, v = v0 + vz * q, z = z0 + z1 * p + z2 * q;
+        cells[pos] = 1 + Math.round(u) + Math.round(v) * 16;
+        const w = 1 - p - q, o = pos * 4;
+        const gu = Math.round(u * columns), gv = Math.round(v * rows);
+        const du = Math.abs(u - gu / columns) * su, dv = Math.abs(v - gv / rows) * sv;
+        const lineU = gu % columns ? .30 * fu : .49;
+        const lineV = gv % rows ? .30 * fv : .49;
+        const meshU = Math.max(0, Math.min(1, 1.28 - du)) * lineU;
+        const meshV = Math.max(0, Math.min(1, 1.28 - dv)) * lineV;
+        const light = 1 - Math.max(meshU, meshV);
+        const gleam = 65 * Math.max(0, Math.min(1, 1.85 - Math.abs(z) * zScale));
+        data[o] = (red[a] * w + red[b] * p + red[c] * q) * light + gleam;
+        data[o + 1] = (green[a] * w + green[b] * p + green[c] * q) * light + gleam;
+        data[o + 2] = (blue[a] * w + blue[b] * p + blue[c] * q) * light + gleam;
+        data[o + 3] = 255;
+      }
+    }
+  }
+  function render() {
+    prepare();
+    pixels.data.fill(0);
+    buffer.fill(-Infinity);
+    cells.fill(0);
+    for (let j = 0; j < nz; j++) {
+      for (let i = j * stride; i < j * stride + nx; i++) {
+        triangle(i, i + 1, i + stride);
+        triangle(i + stride + 1, i + stride, i + 1);
+      }
+    }
+    mesh.putImageData(pixels, 0, 0);
+    dirty = false;
+  }
+
+  function stroke(points, color, width = 1) {
+    ctx.beginPath();
+    for (const [a, b] of points) ctx.lineTo(a, b);
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+  function dot([a, b], r, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(a, b, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  function font(size, weight = 550) {
+    ctx.font = weight + ' ' + size + 'px "Pretendard Variable", Pretendard, system-ui, sans-serif';
+  }
+  function visible(i) {
+    const pos = Math.floor(y[i]) * pixels.width + Math.floor(x[i]);
+    return buffer[pos] < depth[i] + .045;
+  }
+  function curve(start, step, length, color, width) {
+    ctx.beginPath();
+    let pen = false;
+    for (let n = 0; n <= length; n++) {
+      const i = start + n * step;
+      if (visible(i)) {
+        if (pen) ctx.lineTo(...point(i));
+        else ctx.moveTo(...point(i));
+        pen = true;
+      } else pen = false;
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+  function rim() {
+    const color = 'rgba(235,255,245,.52)';
+    curve(0, 1, nx, color, .85);
+    curve(nz * stride, 1, nx, color, .85);
+    curve(0, stride, nz, color, .85);
+    curve(nx, stride, nz, color, .85);
+  }
+
+  function floorPlan(q) {
+    const nearR = Math.sin(yaw) >= 0 ? 16 : 1, nearK = Math.cos(yaw) >= 0 ? 0 : K;
+    const farR = 17 - nearR, farK = K - nearK;
+    const foot = (r, k) => project(r, k, floor);
+    const left = [Math.cos(yaw) >= 0 ? 1 : 16, Math.sin(yaw) >= 0 ? 0 : K];
+    const center = foot(8.5, K / 2), front = foot(nearR, nearK);
+    const axis = z => project(...left, z);
+    const [ax, ay] = axis(ceiling);
+    const stops = [], unit = 10 * Math.max(1, Math.round(top / 30));
+    for (let v = -Math.floor(-floor / unit) * unit; v <= ceiling; v += unit) stops.push(v);
+
+    ctx.save();
+    ctx.translate(...center);
+    ctx.scale(W * .45, (foot(nearR, nearK)[1] - foot(farR, farK)[1]) * .55);
+    const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    shade.addColorStop(0, 'rgba(3,14,17,.46)');
+    shade.addColorStop(1, 'rgba(3,14,17,0)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+
+    const guide = 'rgba(163,183,181,.15)', rule = 'rgba(163,183,181,.38)';
+    stroke([foot(nearR, farK), foot(nearR, nearK), foot(farR, nearK)], rule);
+    stroke([axis(ceiling), axis(floor)], rule);
+    for (const v of stops) {
+      const [a, b] = axis(v);
+      stroke([[a - 4, b], [a, b]], rule);
+    }
+    ctx.save();
+    ctx.setLineDash([2, 5]);
+    for (const v of stops) {
+      const start = axis(v), end = project(farR, farK, v);
+      if (end[0] - start[0] < 1) continue;
+      if (end[1] < 4) {
+        end[0] = mix(start[0], end[0], (start[1] - 4) / (start[1] - end[1]));
+        end[1] = 4;
+      }
+      const fade = ctx.createLinearGradient(...start, ...end);
+      fade.addColorStop(0, v ? 'rgba(163,183,181,.28)' : 'rgba(237,242,238,.55)');
+      fade.addColorStop(1, 'rgba(163,183,181,0)');
+      stroke([start, end], fade, v ? .8 : 1.15);
+    }
+    for (const r of [4, 8, 12]) stroke([foot(r, nearK), foot(r, farK)], guide, .8);
+    for (let k = 1; k < K; k++) stroke([foot(nearR, k), foot(farR, k)], guide, .8);
+    stroke([foot(q[0], nearK), foot(...q), foot(nearR, q[1])], 'rgba(255,210,63,.46)');
+    ctx.restore();
+
+    // Project each tick outwards in screen space. Reserve the measured rectangle,
+    // including a gutter, before accepting lower priority labels or the callout.
+    const labels = [], candidates = [], size = small ? 11 : 13;
+    function tick(text, pos, normal, priority, color, bold = false, gap = 8, side = 0) {
+      candidates.push({ text, pos, normal, priority, color, bold, gap, side });
+    }
+    tick('등락', [ax, ay - (small ? 18 : 21)], [-1, 0], 0, ink, true);
+    for (const v of stops) tick(signed(v), axis(v), [-1, 0], v ? 3 : 1, v ? dim : ink);
+    function edge(a, b, ticks, selected, format, position) {
+      const length = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const n = [(a[1] - b[1]) / length, (b[0] - a[0]) / length];
+      if ((a[0] - center[0]) * n[0] + (a[1] - center[1]) * n[1] < 0) {
+        n[0] *= -1;
+        n[1] *= -1;
+      }
+      for (const t of new Set([...ticks, selected])) {
+        const end = t === ticks[0] || t === ticks[ticks.length - 1];
+        const p = position(t), active = selected === t;
+        const color = active ? gold : dim;
+        stroke([p, [p[0] + n[0] * 4, p[1] + n[1] * 4]], active ? gold : rule, 1.2);
+        const corner = p[0] === front[0] && p[1] === front[1];
+        const side = corner ? Math.sign(a[0] + b[0] - 2 * p[0]) || 1 : 0;
+        tick(format(t), p, n, active ? 0 : end ? 2 : 4, color, active, small ? 7 : 10, side);
+      }
+    }
+    edge(foot(1, nearK), foot(16, nearK), [1, 4, 8, 12, 16], q[0], r => r + '등', r => foot(r, nearK));
+    edge(foot(nearR, 0), foot(nearR, K), Array.from({ length: K + 1 }, (_, i) => i), q[1], kills, k => foot(nearR, k));
+    for (const label of candidates.sort((a, b) => a.priority - b.priority)) {
+      const { text, pos, normal: [dx, dy], bold, gap } = label;
+      font(size, bold ? 750 : 550);
+      const w = ctx.measureText(text).width / 2 + 3, h = size * .58 + 2;
+      if (label.side) {
+        const a = clamp(pos[0] + label.side * (w + 2), w + 1, W - w - 1);
+        const b = clamp(pos[1] + gap + h, h + 1, H - h - 1);
+        if (!intersects(labels, a, b, w, h)) {
+          labels.push({ ...label, a, b, w, h, size });
+          continue;
+        }
+      }
+      const distance = gap + Math.abs(dx) * (w - 3) + Math.abs(dy) * (h - 2);
+      // Give the two selected ticks and endpoints a little extra room at a shared corner.
+      const shifts = label.priority <= 2 ? [[0, 0], [7, 0], [4, -6], [4, 6], [9, -11], [9, 11]] : [[0, 0]];
+      for (const [out, along] of shifts) {
+        const a = clamp(pos[0] + dx * (distance + out) - dy * along, w + 1, W - w - 1);
+        const b = clamp(pos[1] + dy * (distance + out) + dx * along, h + 1, H - h - 1);
+        if (intersects(labels, a, b, w, h)) continue;
+        labels.push({ ...label, a, b, w, h, size });
+        break;
+      }
+    }
+    return labels;
+  }
+  function intersects(labels, x, y, w, h) {
+    return labels.some(p => Math.abs(x - p.a) < w + p.w && Math.abs(y - p.b) < h + p.h);
+  }
+
+  function tag(q, labels, inspecting) {
+    const i = index(...q), [a, b] = point(i);
+    const label = (inspecting ? q[0] + '등 · ' + kills(q[1]) + '   ' : '') + textValue(q);
+    font(small ? 13 : 16, 780);
+    const w = Math.ceil(ctx.measureText(label).width / 2) + (small ? 9 : 12);
+    const h = small ? 12 : 15, offset = small ? 19 : 27;
+    let tx = clamp(a, w + 3, W - w - 3), ty = clamp(b - h - offset, h + 2, H - h - 2);
+    // Move the badge inwards before hiding a tick, especially at the left height scale.
+    const inward = a < W / 2 ? 1 : -1;
+    place: for (const shift of [0, w + 6, w + 26]) {
+      const cx = clamp(a + inward * shift, w + 3, W - w - 3);
+      for (const delta of [-offset, -10, offset, 10]) {
+        const cy = b + delta + Math.sign(delta) * h;
+        if (cy < h + 2 || cy > H - h - 2 || intersects(labels, cx, cy, w + 2, h + 2)) continue;
+        tx = cx;
+        ty = cy;
+        break place;
+      }
+    }
+    const accent = inspecting ? ink : gold;
+    const stem = [[a, b], [tx, ty]];
+    ctx.save();
+    if (!visible(i)) ctx.setLineDash([3, 3]);
+    stroke(stem, 'rgba(13,32,35,.68)', 3);
+    stroke(stem, accent, 1.25);
+    ctx.restore();
+    dot([a, b], 9, 'rgba(15,32,34,.3)');
+    dot([a, b], 6.2, bg);
+    dot([a, b], 4.4, accent);
+    ctx.beginPath();
+    ctx.roundRect(tx - w, ty - h, 2 * w, 2 * h, 7);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.fillText(label, tx, ty + .5);
+    return { a: tx, b: ty, w: w + 2, h: h + 2 };
+  }
+  function draw(q, selection) {
+    ctx.setTransform(D, 0, 0, D, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const labels = floorPlan(q);
+    ctx.drawImage(layer, 0, 0, W, H);
+    rim();
+    for (const [start, step, length] of [[index(1, q[1]), 1, nx], [index(q[0], 0), stride, nz]]) {
+      curve(start, step, length, 'rgba(17,48,49,.42)', 2.7);
+      curve(start, step, length, 'rgba(255,255,228,.92)', 1.2);
+    }
+    const inspecting = q[0] !== selection[0] || q[1] !== selection[1];
+    if (inspecting) {
+      const i = index(...selection);
+      if (visible(i)) {
+        dot(point(i), 5, bg);
+        dot(point(i), 3.4, gold);
+      }
+    }
+    const badge = tag(q, labels, inspecting);
+
+    for (const { a, b, w, h, text, size, bold, color } of labels) {
+      if (intersects([badge], a, b, w, h)) continue;
+      ctx.fillStyle = color;
+      font(size, bold ? 750 : 550);
+      ctx.fillText(text, a, b + .5);
+    }
+  }
+
   function paint() {
-    const big = Math.min(1.45, Math.max(1, W / (el.clientWidth || W))), me = picked(); g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H); g.lineJoin = g.lineCap = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const box = [-1.05, 1.05].flatMap((x) => [-TALL, TALL].flatMap((y) => [-1.5, 1.5].map((z) => view([x, y, z])))), xs = box.map((p) => p[0]), ys = box.map((p) => p[1]), [l, r, d, t] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    zoom = Math.min((W - 150 * big) / (r - l), (H - 136 * big) / (t - d)); mid = [(l + r) / 2, (d + t) / 2 - 10 * big / zoom]; // 어느 쪽으로 돌려도 축 이름까지 들어오게
-    const nr = Math.cos(yaw) > 0 ? 16 : 1, nk = Math.sin(yaw) > 0 ? K : 0, fr = 17 - nr, fk = K - nk, marks = [...Array(Math.floor(top / 20) * 2 + 1).keys()].map((i) => (i - Math.floor(top / 20)) * 20);
-    const trace = (...p) => { g.beginPath(); p.forEach((q) => g.lineTo(q[0], q[1])); };
-    trace(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => flat([a * 1.13, -TALL, b * 1.58]))); g.closePath(); g.shadowColor = 'rgb(0 0 0 / .45)'; g.shadowBlur = 60; g.shadowOffsetY = 28; g.fillStyle = '#223338'; g.fill(); g.shadowColor = 'transparent';
-    g.lineWidth = 1; for (const v of marks) { g.strokeStyle = v ? 'rgb(163 183 181 / .16)' : 'rgb(163 183 181 / .5)'; trace(at(nr, fk, v), at(fr, fk, v), at(fr, nk, v)); g.stroke(); }
-    const a = Math.cos(yaw), s = Math.sin(yaw);
-    if (gpu) { gpu.draw(W * D, H * D, [a, s, Math.cos(pitch), Math.sin(pitch)], [mid[0], mid[1], zoom * 2 / W, zoom * 2 / H], [EYE, TALL, top]); g.drawImage(gpu.el, 0, 0, W, H); }
-    const type = (size, bold) => { g.font = `${bold ? 700 : 500} ${size * big}px 'Pretendard Variable', sans-serif`; }, foot = at(8.5, K / 2, -top);
-    const axis = (p, q, name, ticks) => { // 바닥 모서리의 화면 바깥쪽에, 앞으로 기운 지형까지 피해서 적는다
-      const [a, b] = [at(...p, -top), at(...q, -top)], m = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let n = [(a[1] - b[1]) / m, (b[0] - a[0]) / m]; if ((a[0] - foot[0]) * n[0] + (a[1] - foot[1]) * n[1] < 0) n = [-n[0], -n[1]];
-      const lean = Math.max(0, ...ticks.map(([r, k]) => { const t = at(r, k, drawn(r, k)); return (t[0] - a[0]) * n[0] + (t[1] - a[1]) * n[1]; })), put = (r, k, text, gap) => { const c = at(r, k, -top), far = lean + gap * big; g.fillText(text, c[0] + n[0] * far, c[1] + n[1] * far); };
-      type(13); g.fillStyle = C.dim; for (const [r, k, text] of ticks) put(r, k, text, 32); type(14, 1); g.fillStyle = C.ink; put((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, name, 62);
-    };
-    axis([1, nk], [16, nk], '등수', [1, 4, 8, 12, 16].map((x) => [x, nk, `${x}등`])); axis([nr, 0], [nr, K], '킬', [...Array(K + 1).keys()].map((k) => [nr, k, upTo(k, K, '')]));
-    const left = at(nr, fk, 0)[0] < at(fr, nk, 0)[0] ? [nr, fk] : [fr, nk], tick = (v) => { const p = at(...left, v); return [p[0] - 24 * big, p[1]]; }; // 등락 눈금은 왼쪽 모서리
-    type(13); g.fillStyle = C.dim; for (const v of marks) if (v > -top) g.fillText(signed(v), ...tick(v)); type(14, 1); g.fillStyle = C.ink; const [tx, ty] = tick(top); g.fillText('등락', tx, ty - 22 * big);
-    const hidden = (r, k) => { // 눈 쪽으로 가는 길에 더 높은 지형이 있는지
-      const [x, y, z] = spot(r, k, drawn(r, k)); for (let t = 0.08; t < 3.6; t += 0.04) { const i = ((z + t * a * Math.cos(pitch)) / 3 + 0.5) * NR, j = ((x + t * s * Math.cos(pitch)) / 2.1 + 0.5) * NK; if (i < 0 || j < 0 || i > NR || j > NK) return false; if (now[id(Math.round(i), Math.round(j))] / top * TALL > y + t * Math.sin(pitch) + 0.02) return true; } return false;
-    };
-    const pin = ([r, k], text, on) => { // 지형에 꽂은 핀과 값
-      const [x, y] = at(r, k, drawn(r, k)), v = Math.round(value(r, k, me[2])), tip = y - 34 * big; g.globalAlpha = hidden(r, k) ? 0.45 : 1; g.strokeStyle = C.ink; g.lineWidth = 2 * big; trace([x, y], [x, tip]); g.stroke(); g.beginPath(); g.arc(x, y, 4.5 * big, 0, 7); g.fillStyle = on ? C.ours : C.ink; g.fill(); g.strokeStyle = '#1b292d'; g.lineWidth = 1.5 * big; g.stroke();
-      type(15, 1); const say = `${text}${signed(v)}`, w = g.measureText(say).width + 20 * big, high = 28 * big; g.beginPath(); g.roundRect(Math.min(W - w - 2, Math.max(2, x - w / 2)), tip - high, w, high, high / 2); g.fillStyle = on ? C.ours : C.ink; g.fill(); g.fillStyle = '#1d2420'; g.fillText(say, Math.min(W - w / 2 - 2, Math.max(w / 2 + 2, x)), tip - high / 2 + 1); g.globalAlpha = 1;
-    };
-    pin(me, '', true); if (over && String(over) !== String(me)) pin(over, `${over[0]}등 ${upTo(over[1], K, '킬')} `, false);
-    if (!gpu) { type(15); g.fillStyle = C.dim; g.fillText('이 기기에서는 3D를 그릴 수 없음', W / 2, H / 2); }
-    show(...(over ?? me)); el.setAttribute('aria-label', `3D 예상도, ${me[0]}등 ${upTo(me[1], K, '킬')} ${upTo(me[2], TOP.assists, '어시스트')} ${signed(Math.round(value(...me)))}점`);
+    if (!ready) return fresh();
+    const width = Math.min(860, el.clientWidth || 860);
+    if (width !== W) {
+      W = width;
+      small = W < 560;
+      H = Math.round(145 + W * 375 / 860);
+      el.width = layer.width = W * D;
+      el.height = layer.height = H * D;
+      pixels = mesh.createImageData(el.width, el.height);
+      buffer = new Float32Array(el.width * el.height);
+      cells = new Uint8Array(buffer.length);
+      dirty = true;
+    }
+    if (dirty) render();
+    const selection = picked(), q = hover || selection;
+    draw(q, selection);
+    const key = q.join(',');
+    if (key !== lastShow) {
+      lastShow = key;
+      show(...q);
+    }
+    const [r, k, a] = selection;
+    const aria = '3D 예상도, ' + r + '등 ' + kills(k) + ' ' + upTo(a, TOP.assists, '어시스트') + ' ' + textValue(selection) + '점';
+    if (lastAria !== aria) el.setAttribute('aria-label', lastAria = aria);
   }
-  // 새 높이로 부드럽게 옮겨 간다
-  function step() {
-    frame = 0; let far = 0; for (let i = 0; i < total; i++) { const d = goal[i] - now[i]; far = Math.max(far, Math.abs(d)); now[i] += d * 0.28; } if (far < 0.3) now.set(goal);
-    gpu?.load(points()); paint(); if (far >= 0.3 && el.isConnected) frame = requestAnimationFrame(step);
+  function animate(time) {
+    frame = 0;
+    const t = motion.matches ? 1 : 1 - Math.exp(-Math.max(1, time - previous) / 72);
+    previous = time;
+    let diff = 0;
+    for (let i = 0; i < grid.length; i++) {
+      grid[i] = mix(grid[i], target[i], t);
+      diff = Math.max(diff, Math.abs(target[i] - grid[i]));
+    }
+    if (diff < .015 || !el.isConnected) grid.set(target);
+    else frame = requestAnimationFrame(animate);
+    shape();
+    paint();
   }
   function fresh() {
-    goal = heights(); if (!now) { now = goal.slice(); gpu?.load(points(), index()); return paint(); }
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) now.set(goal);
-    show(...picked()); frame ||= requestAnimationFrame(step);
+    hover = null;
+    lastShow = '';
+    const a = picked()[2];
+    for (let k = 0; k <= K; k++) {
+      for (let r = 1; r <= 16; r++) {
+        const v = value(r, k, a);
+        target[k * 16 + r - 1] = v - Math.sign(v) * JUMP;
+      }
+    }
+    if (!ready || motion.matches || !el.isConnected) {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      ready = true;
+      grid.set(target);
+      shape();
+      paint();
+    } else {
+      const q = picked();
+      lastShow = q.join(',');
+      show(...q);
+      if (!frame) {
+        previous = performance.now();
+        frame = requestAnimationFrame(animate);
+      }
+    }
   }
-  const hit = (e) => { // 화면에서 가까운 지형 점 가운데 가장 앞의 것
-    const b = el.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * W, y = (e.clientY - b.top) / b.height * H; let best = null;
-    for (let i = 0; i <= NR; i += 4) for (let j = 0; j <= NK; j += 4) { const p = at(1 + i * 15 / NR, j * K / NK, now[id(i, j)]); if (Math.hypot(p[0] - x, p[1] - y) < 13 && (!best || p[2] > best.d)) best = { d: p[2], q: [Math.round(1 + i * 15 / NR), Math.round(j * K / NK), picked()[2]] }; }
-    return best?.q ?? null;
+
+  function hit(e) {
+    if (!cells) return null;
+    const rect = el.getBoundingClientRect();
+    const a = Math.floor((e.clientX - rect.left) * el.width / rect.width);
+    const b = Math.floor((e.clientY - rect.top) * el.height / rect.height);
+    // Snap just outside the silhouette as well, so edge cells remain tappable.
+    let cell = 0, best = (e.pointerType === 'touch' ? 13 : 6) * D;
+    const limit = best;
+    for (let dy = -limit; dy <= limit; dy++) {
+      if (b + dy < 0 || b + dy >= el.height) continue;
+      for (let dx = -limit; dx <= limit; dx++) {
+        if (a + dx < 0 || a + dx >= el.width) continue;
+        const candidate = cells[(b + dy) * el.width + a + dx];
+        if (!candidate || dx * dx + dy * dy >= best * best) continue;
+        cell = candidate;
+        best = Math.sqrt(dx * dx + dy * dy);
+      }
+    }
+    return cell ? [(cell - 1) % 16 + 1, Math.floor((cell - 1) / 16), picked()[2]] : null;
+  }
+  function rotate(dx, dy) {
+    hover = null;
+    yaw += dx;
+    pitch = clamp(pitch + dy, .24, 1.36);
+    dirty = true;
+    paint();
+  }
+  el.onpointerdown = e => {
+    if (drag || e.button !== 0) return;
+    drag = { id: e.pointerId, a: e.clientX, b: e.clientY, moved: false };
+    el.setPointerCapture(e.pointerId);
+    el.style.cursor = 'grabbing';
   };
-  const turn = (x, y) => { yaw += x; pitch = Math.min(1.35, Math.max(0.15, pitch + y)); paint(); };
-  el.onpointerdown = (e) => { from = { x: e.clientX, y: e.clientY, far: 0 }; el.setPointerCapture(e.pointerId); };
-  el.onpointermove = (e) => {
-    if (from) { const x = e.clientX - from.x, y = e.clientY - from.y; from = { x: e.clientX, y: e.clientY, far: from.far + Math.abs(x) + Math.abs(y) }; if (from.far > 4) { over = null; turn(x * 0.008, y * 0.008); } return; }
-    const q = hit(e); el.style.cursor = q ? 'pointer' : 'grab'; if (String(q) !== String(over)) { over = q; paint(); }
+  el.onpointermove = e => {
+    if (drag) {
+      if (e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.a, dy = e.clientY - drag.b;
+      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      drag.moved = true;
+      drag.a = e.clientX;
+      drag.b = e.clientY;
+      rotate(dx * (small ? .012 : .008), dy * .008);
+    } else if (e.pointerType !== 'touch') {
+      const q = hit(e);
+      el.style.cursor = q ? 'pointer' : 'grab';
+      if (String(q) !== String(hover)) {
+        hover = q;
+        paint();
+      }
+    }
   };
-  el.onpointerup = (e) => { const q = from?.far <= 4 && hit(e); from = null; if (q) { over = null; pick(q); paint(); } };
-  el.onpointercancel = () => { from = null; }; el.onpointerleave = () => { if (over) { over = null; paint(); } };
-  el.onkeydown = (e) => { const d = { ArrowLeft: [-0.12, 0], ArrowRight: [0.12, 0], ArrowUp: [0, -0.12], ArrowDown: [0, 0.12] }[e.key]; if (d) { e.preventDefault(); turn(...d); } };
-  new ResizeObserver(() => now && paint()).observe(el);
+  el.onpointerup = e => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const tap = !drag.moved && Math.hypot(e.clientX - drag.a, e.clientY - drag.b) < 5;
+    drag = hover = null;
+    el.style.cursor = 'grab';
+    const q = tap && hit(e);
+    if (q) pick(q);
+    if (tap) paint();
+  };
+  el.onlostpointercapture = el.onpointercancel = e => {
+    if (drag?.id !== e.pointerId) return;
+    drag = hover = null;
+    el.style.cursor = 'grab';
+    paint();
+  };
+  el.onpointerleave = () => {
+    if (hover && !drag) {
+      hover = null;
+      paint();
+    }
+  };
+  el.onkeydown = e => {
+    const arrows = { ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.12], ArrowDown: [0, .12] };
+    if (!Object.hasOwn(arrows, e.key)) return;
+    e.preventDefault();
+    rotate(...arrows[e.key]);
+  };
+  new ResizeObserver(() => { if (ready && el.clientWidth && el.clientWidth !== W) paint(); }).observe(el);
   return { el, paint, fresh };
 }
+
+
 async function rpPage() {
   const all = await api('rp');
   if (all.failed) throw new Error('rp');
