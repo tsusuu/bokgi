@@ -62,12 +62,18 @@ const m1 = (v) => `${Math.round(v)}m`, sec = (v) => `${Math.round(v)}초`, pct =
 const ago = (t) => new Date(t).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
 let me = null, view = null, stop = () => {};
 
-// ── 설정: UI 배율(이 브라우저·앱에만 남는다)과 전체화면 ──
+// ── 설정: UI 배율(이 브라우저·앱에만 남는다)과 전체화면 안내 ──
 const ui = () => Math.min(1.5, Math.max(0.7, Number(localStorage.ui) || 1));
 const setUi = (v) => { localStorage.ui = v; document.documentElement.style.setProperty('--ui', ui()); dispatchEvent(new Event('resize')); };
 const full = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
-const fullButton = () => document.fullscreenEnabled && h('button.btn.wide', { 'data-full': 1, onclick: full }, document.fullscreenElement ? '전체화면 해제' : '전체화면');
-document.addEventListener('fullscreenchange', () => { for (const b of document.querySelectorAll('[data-full]')) b.textContent = document.fullscreenElement ? '전체화면 해제' : '전체화면'; });
+const FULL_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌃⌘F' : 'F11'; // 전체화면은 버튼 없이 키로 안내한다(앱 메뉴 보기 > 전체 화면과 같은 키)
+const fullHint = () => h('span.dim', {}, `전체화면은 ${FULL_KEY}`);
+// 리플레이를 열 때의 기본값. 설정창에서 바꾸고 이 브라우저·앱에만 남는다
+const RATES = [1, 2, 4, 8, 16], LAYERS = [['name', '이름'], ['trail', '동선'], ['route', '전체 경로'], ['shot', '사격'], ['nade', '투척'], ['dead', '사망']];
+const SHOW = { name: true, trail: true, route: false, shot: true, nade: true, dead: false };
+const pref = () => { try { return JSON.parse(localStorage.pref ?? '{}'); } catch { return {}; } };
+const setPref = (k, v) => { localStorage.pref = JSON.stringify({ ...pref(), [k]: v }); };
+const startRate = () => (RATES.includes(pref().rate) ? pref().rate : 4), startShow = () => ({ ...SHOW, ...pref().show });
 document.documentElement.style.setProperty('--ui', ui());
 let updated = () => {}; // 설정창이 열려 있으면 업데이트 진행 상황을 그린다
 DESK?.onUpdate?.((s) => {
@@ -88,7 +94,11 @@ function settings() {
     up.textContent = !s ? '확인 실패, 다시' : s.ready ? `${s.next} 업데이트하고 다시 시작` : s.failed ?? (s.percent != null ? `${s.next} 받는 중 ${s.percent}%` : s.next ? `새 버전 ${s.next}` : '최신 버전');
   };
   const box = h('dialog.settings', { 'aria-label': '설정', onclose: () => box.remove(), onclick: (e) => { if (e.target === box) box.close(); } }, h('div', {}, h('header', {}, h('h2', {}, '설정'), h('button.btn', { onclick: () => box.close() }, '닫기')),
-    h('label', { for: 'ui' }, 'UI 배율'), h('.set', {}, bar, out, h('button.btn', { onclick: () => { setUi(1); show(); } }, '기본값')), fullButton(),
+    h('label', { for: 'ui' }, 'UI 배율'), h('.set', {}, bar, out, h('button.btn', { onclick: () => { setUi(1); show(); } }, '기본값')),
+    h('label', { for: 'rate' }, '처음 재생 속도'), h('.set', {}, h('select', { id: 'rate', onchange: (e) => setPref('rate', Number(e.target.value)) }, RATES.map((r) => h('option', { value: r, selected: r === startRate() }, `${r}배`)))),
+    h('p', {}, '리플레이를 열 때 켜 둘 표시'), h('.chips', {}, LAYERS.map(([k, text]) => h('button.btn', { 'aria-pressed': startShow()[k], onclick: (e) => { const show = { ...startShow(), [k]: !startShow()[k] }; setPref('show', show); e.currentTarget.setAttribute('aria-pressed', show[k]); } }, text))),
+    FIND?.names().length > 0 && h('.set.line', {}, h('span', {}, '최근 검색한 닉네임 ', h('b', {}, `${FIND.names().length}개`)), h('button.btn', { onclick: (e) => { localStorage.removeItem('found'); e.currentTarget.parentNode.remove(); if (location.hash.length < 2) finder(); } }, '지우기')),
+    h('.set.line', {}, fullHint()),
     DESK && h('.set.line', {}, h('span', {}, '버전 ', ver), DESK.update ? up : h('span', {}, '앱을 다시 켜면 업데이트')),
     h('a', { href: `${DESK ? 'https://pubg-review.devsworker.workers.dev' : ''}/privacy`, target: '_blank', rel: 'noreferrer' }, '개인정보 처리방침')));
   DESK?.version?.().then((v) => { ver.textContent = v; });
@@ -130,7 +140,7 @@ const profile = (name) => { location.hash = `p/${name}`; };
 function finder() {
   const box = h('input', { type: 'search', placeholder: '스팀 배그 닉네임', 'aria-label': '스팀 배그 닉네임', autofocus: true, spellcheck: 'false', maxlength: 30 }), l = FIND.names();
   app.replaceChildren(h('.gate.find', {}, h('h1', {}, '배그 복기'), h('form', { onsubmit: (e) => { e.preventDefault(); if (box.value.trim()) profile(box.value.trim()); } }, box, h('button.btn.main', {}, '검색')),
-    l.length > 0 && h('.chips', {}, l.map((n) => h('button.btn', { onclick: () => profile(n) }, n))), h('.chips', {}, h('button.btn', { onclick: () => DESK.open() }, '파일 열기'), fullButton(), gear())));
+    l.length > 0 && h('.chips', {}, l.map((n) => h('button.btn', { onclick: () => profile(n) }, n))), h('.chips', {}, h('button.btn', { onclick: () => DESK.open() }, '파일 열기'), gear(), h('.full', {}, fullHint()))));
   box.focus();
 }
 // 찾은 사람의 최근 14일 판
@@ -213,7 +223,7 @@ async function rpPage() {
 class View {
   constructor(m, row, at, habits) {
     stop();
-    Object.assign(this, { m, habits, clans: {}, rows: new Map(), outs: new Set(), fell: new Map(), open: null, pics: {}, tiers: new Map(), rps: new Map(), t: at ?? 0, rate: 4, playing: false, tab: '타임라인', show: { name: true, trail: true, route: false, shot: true, nade: true, dead: false }, tool: null, draw: [], pick: null, follow: false, fight: null, film: null, live: new AbortController() });
+    Object.assign(this, { m, habits, clans: {}, rows: new Map(), outs: new Set(), fell: new Map(), open: null, pics: {}, tiers: new Map(), rps: new Map(), t: at ?? 0, rate: startRate(), playing: false, tab: '타임라인', show: startShow(), tool: null, draw: [], pick: null, follow: false, fight: null, film: null, live: new AbortController() });
     this.ours = row?.info?.team ?? m.teams[0].id; if (SAVED) this.tiers = new Map(SAVED.tiers);
     this.build(); this.setTeam(this.ours, at === undefined); this.loadClans();
     const on = { signal: this.live.signal };
@@ -228,7 +238,7 @@ class View {
     const tool = (k, text) => h('button.btn', { 'data-tool': k, 'aria-pressed': false, onclick: () => this.setTool(k) }, text);
     this.cv = h('canvas', { 'aria-label': '매치 지도' }); this.tl = h('canvas', { role: 'slider', tabindex: 0, 'aria-label': '매치 시간' });
     this.box = h('.map', {}, this.cv);
-    this.tools = h('.tools', {}, toggle('name', '이름'), toggle('trail', '동선'), toggle('route', '전체 경로', () => this.wide()), toggle('shot', '사격'), toggle('nade', '투척'), toggle('dead', '사망'), (this.followBtn = h('button.btn', { 'aria-pressed': false, onclick: () => this.setFollow(!this.follow) }, '팀 고정')), tool('pen', '그리기'), (this.wipe = h('button.btn', { hidden: true, onclick: () => { this.draw = []; this.wipe.hidden = true; this.paint(); } }, '그림 지우기')), tool('rule', '거리'), fullButton(), gear());
+    this.tools = h('.tools', {}, ...LAYERS.map(([k, text]) => toggle(k, text, k === 'route' ? () => this.wide() : undefined)), (this.followBtn = h('button.btn', { 'aria-pressed': false, onclick: () => this.setFollow(!this.follow) }, '팀 고정')), tool('pen', '그리기'), (this.wipe = h('button.btn', { hidden: true, onclick: () => { this.draw = []; this.wipe.hidden = true; this.paint(); } }, '그림 지우기')), tool('rule', '거리'), gear());
     this.card = h('.card', { hidden: true }); this.filmBox = h('.film', { hidden: true }); this.filmBar = this.filmGrip(); this.vs = h('.vs');
     this.teamsEl = h('.teams'); this.squad = h('.squad'); this.pane = h('.pane'); this.tabs = h('.tabs', { role: 'tablist' });
     const more = h('button.more-teams', { 'aria-expanded': false, onclick: () => { const on = this.left.classList.toggle('all'); more.setAttribute('aria-expanded', on); more.textContent = on ? '접기' : `${m.teams.length}팀 모두 보기`; } }, `${m.teams.length}팀 모두 보기`);
