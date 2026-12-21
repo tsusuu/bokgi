@@ -17,6 +17,7 @@ let screen = null;
 const CSP = fs.readFileSync(path.join(WEB, '_headers'), 'utf8').match(/Content-Security-Policy: (.*)/)[1];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp' };
 const shown = new Map(), waiting = []; // 창마다 보여 줄 판, 켜지기 전에 열라고 받은 파일과 주소
+let started = false; // 화면을 내줄 준비가 끝났는지. app.isReady()는 화면을 받는 동안에도 참이라 그때 창을 열면 빈 창이 된다
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 const kept = () => path.join(app.getPath('userData'), 'screen.json');
@@ -90,7 +91,7 @@ function openLink(url) {
   if (!spot) return;
   if (w) { w.loadURL(`${HOME}#${spot}`); if (w.isMinimized()) w.restore(); w.show(); w.focus(); } else show(null, spot);
 }
-const openAny = (x) => (x.startsWith('bokgi:') ? openLink(x) : openFile(x));
+const openAny = (x) => (!started ? waiting.push(x) : x.startsWith('bokgi:') ? openLink(x) : openFile(x));
 function show(saved, spot) {
   const w = new BrowserWindow({ width: 1440, height: 900, minWidth: 800, minHeight: 560, backgroundColor: '#10161f', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, autoplayPolicy: 'no-user-gesture-required' } }), id = w.webContents.id;
   if (saved) shown.set(id, saved);
@@ -109,8 +110,8 @@ const fromArgs = (argv) => argv.slice(1).filter((x) => x.endsWith('.bokgi') || l
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', (_, argv, cwd) => { const l = fromArgs(argv); for (const f of l) openAny(linkOf(f) ? f : path.resolve(cwd, f)); if (!l.length) { const w = BrowserWindow.getAllWindows()[0]; if (w) { w.restore(); w.focus(); } else show(); } });
-  app.on('open-file', (e, f) => { e.preventDefault(); if (app.isReady()) openFile(f); else waiting.push(f); });
-  app.on('open-url', (e, url) => { e.preventDefault(); if (app.isReady()) openLink(url); else waiting.push(url); });
+  app.on('open-file', (e, f) => { e.preventDefault(); openAny(f); });
+  app.on('open-url', (e, url) => { e.preventDefault(); openAny(url); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   const win = (e) => BrowserWindow.fromWebContents(e.sender);
   ipcMain.handle('saved', (e) => shown.get(e.sender.id) ?? null);
@@ -146,6 +147,7 @@ else {
       { label: '편집', submenu: [{ label: '복사', role: 'copy' }, { label: '붙여넣기', role: 'paste' }, { label: '모두 선택', role: 'selectAll' }] },
       { label: '보기', submenu: [{ label: '확대', role: 'zoomIn' }, { label: '축소', role: 'zoomOut' }, { label: '원래 크기', role: 'resetZoom' }, { type: 'separator' }, { label: '전체 화면', role: 'togglefullscreen' }] },
     ]));
+    started = true;
     for (const f of [...waiting, ...fromArgs(process.argv)]) openAny(f);
     if (!BrowserWindow.getAllWindows().length) show();
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) show(); });
