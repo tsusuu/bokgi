@@ -161,12 +161,15 @@ function game(g) {
     h('span.num', {}, `${i.rank ? `${points(i.rank, i.kills)}점, ` : ''}${i.kills}킬, 딜량 ${i.dmg.toLocaleString()}`, h('br'), h('span.dim', {}, new Date(g.at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }))));
 }
 
+const SITE = 'https://pubg-review.devsworker.workers.dev';
 const listHref = () => (FIND?.who() ? `#p/${FIND.who().name}` : '#');
-async function open(id, at) {
+async function open(id, at, whose, share) {
   app.replaceChildren(h('p.wait', {}, '불러오는 중'));
   const [pack, all, habits] = await Promise.all(FIND ? [FIND.pack(id), FIND.row(id, FIND.who()?.id).then((r) => [r]), []] : [api(`match/${id}`), api('matches'), api(`habits/${id}`)]);
-  if (pack.failed) return app.replaceChildren(h('.gate', {}, h('h1', {}, pack.state === 'wait' ? '수집 중' : '기록 없음'), h('p', {}, pack.state === 'wait' ? '1~2분 후 새로고침' : '보관 기간(14일) 만료 또는 수집 실패'), h('p', {}, h('br'), h('a.btn', { href: listHref() }, '매치 목록'))));
-  new View(new Match(pack), all.find((x) => x.id === id), at, habits.failed ? [] : habits);
+  if (pack.failed) return app.replaceChildren(h('.gate', {}, h('h1', {}, pack.state === 'wait' ? '수집 중' : '기록 없음'), h('p', {}, pack.state === 'wait' ? '1~2분 후 새로고침' : '보관 기간(14일) 만료 또는 수집 실패'), h('p', {}, h('br'), h('a.btn', { href: listHref() }, '매치 목록'), FIND && [' ', h('a.btn', { href: `${SITE}/#${id}`, target: '_blank' }, '웹으로 열기')])));
+  const row = all.find((x) => x.id === id), team = pack.players.find((p) => p.a === whose)?.t; // whose: 링크를 올린 쪽 팀으로 연다
+  new View(new Match(pack), team === undefined ? row : { ...row, info: { ...row?.info, team } }, at, habits.failed ? [] : habits);
+  if (share) view.share();
 }
 
 // 점수 기준표: 모드·티어·단계를 골라 등수×킬 평균 등락, 단계별 비교
@@ -229,13 +232,21 @@ class View {
     this.card = h('.card', { hidden: true }); this.filmBox = h('.film', { hidden: true }); this.vs = h('.vs');
     this.teamsEl = h('.teams'); this.squad = h('.squad'); this.pane = h('.pane'); this.tabs = h('.tabs', { role: 'tablist' });
     const more = h('button.more-teams', { 'aria-expanded': false, onclick: () => { const on = this.left.classList.toggle('all'); more.setAttribute('aria-expanded', on); more.textContent = on ? '접기' : `${m.teams.length}팀 모두 보기`; } }, `${m.teams.length}팀 모두 보기`);
-    this.left = h('.left', {}, h('header.event', {}, SAVED && !DESK.home ? h('button.back', { onclick: () => DESK.open() }, '열기') : h('a.back', SAVED ? { href: '#', onclick: (e) => { e.preventDefault(); DESK.home(); } } : { href: listHref() }, h('b', { 'aria-hidden': 'true' }, '‹'), '목록'), h('div', {}, h('small', {}, `${MODES[m.mode] ?? m.mode} ${TYPES[m.type] ?? ''} · ${new Date(m.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`), h('h1', {}, m.mapName), !DESK && h('button.save', { onclick: (e) => this.save(e.currentTarget) }, '다운로드'))),
+    this.left = h('.left', {}, h('header.event', {}, SAVED && !DESK.home ? h('button.back', { onclick: () => DESK.open() }, '열기') : h('a.back', SAVED ? { href: '#', onclick: (e) => { e.preventDefault(); DESK.home(); } } : { href: listHref() }, h('b', { 'aria-hidden': 'true' }, '‹'), '목록'), h('div', {}, h('small', {}, `${MODES[m.mode] ?? m.mode} ${TYPES[m.type] ?? ''} · ${new Date(m.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`), h('h1', {}, m.mapName), !DESK && h('button.save', { onclick: (e) => this.save(e.currentTarget) }, '다운로드'), h('button.save.share', { title: '지금 장면을 디스코드 #배그전적에', onclick: () => this.share() }, '공유'))),
       h('.thead', {}, ['#', '팀', '생존', '점수', '킬', '어시', '기절'].map((x) => h('span', {}, x))), this.teamsEl, m.teams.length > 8 && more);
     this.clock = h('b'); this.phase = h('span.phase'); this.liveTeams = h('b'); this.livePlayers = h('b'); this.playBtn = h('button.btn.main', { title: 'Space 재생, ←→ 5초(Shift 30초), N/P 다음·이전 장면', onclick: () => this.play(!this.playing), 'aria-label': '재생' }, '재생');
     this.rateBtn = h('button.btn', { 'aria-label': '재생 속도', onclick: () => { this.setRate(this.rate * 2 > (this.film?.v.max ?? 16) ? 1 : this.rate * 2); this.syncFilm(); } }, `${this.rate}배`);
     this.foot = h('footer.time', {}, h('.play', {}, (this.now = h('output')), this.playBtn, this.rateBtn), this.tl);
     app.replaceChildren(h('.game-view', {}, this.box, this.left, this.vs, h('.clk', {}, this.phase, h('span', {}, '시간 ', this.clock), h('span', {}, '남은 팀 ', this.liveTeams), h('span', {}, '남은 인원 ', this.livePlayers)), (this.aside = h('aside.side', {}, this.tabs, this.pane)), this.card, this.filmBox, this.tools, this.squad, this.foot));
     this.pointer();
+  }
+  // 보고 있는 팀과 장면을 디스코드 전적 채널에. 앱에는 로그인이 없어 브라우저에서 이어서 한다
+  async share() {
+    const { m } = this, at = Math.max(0, Math.round(this.t / 10)), whose = m.players.find((p) => p.t === this.team && p.a.startsWith('account.'))?.a;
+    if (DESK) return globalThis.open(`${SITE}/#${m.id}@${at}~${whose ?? ''}~share`);
+    if (!confirm('디스코드 #배그전적에 지금 장면 공유')) return;
+    const r = await api(`share/${m.id}`, { method: 'POST', body: JSON.stringify({ at, whose }) }).catch(() => ({ failed: 0 }));
+    toast(r.failed === undefined ? '공유함' : r.failed === 429 ? '잠시 후 다시' : '공유 실패');
   }
   // PC 앱으로 여는 판 파일. 읽는 쪽은 desktop/file.cjs
   async save(btn) {
@@ -696,15 +707,16 @@ class View {
 
 async function route() {
   stop();
-  const [id, at] = SAVED ? [SAVED.id] : location.hash.slice(1).split('@');
-  if (FIND) return id === 'p' || !id ? finder() : id.startsWith('p/') ? player(decodeURIComponent(id.slice(2))) : open(id, at === undefined ? undefined : Number(at) * 10);
+  const [spot, whose, share] = location.hash.slice(1).split('~'), [id, at] = SAVED ? [SAVED.id] : spot.split('@'); // 판@초~계정~share
+  if (FIND) return id === 'p' || !id ? finder() : id.startsWith('p/') ? player(decodeURIComponent(id.slice(2))) : open(id, at === undefined ? undefined : Number(at) * 10, whose);
   if (DESK && !SAVED) return app.replaceChildren(h('.gate', {}, h('h1', {}, '배그 복기'), h('button.btn.main', { onclick: () => DESK.open() }, '파일 열기')));
   if (id === 'expired') return gate();
   try {
     me ??= await api('me');
     const back = localStorage.back; localStorage.removeItem('back');
     if (!id && back) return location.replace(back);
-    if (id === 'rp') await rpPage(); else if (id) await open(id, at === undefined ? undefined : Number(at) * 10); else await list();
+    if (share) history.replaceState(null, '', `#${spot}${whose && `~${whose}`}`); // 새로고침하면 다시 묻지 않게
+    if (id === 'rp') await rpPage(); else if (id) await open(id, at === undefined ? undefined : Number(at) * 10, whose, share); else await list();
   }
   catch (e) { if (e.message !== 'login') { console.error(e); app.replaceChildren(h('.gate', {}, h('h1', {}, '불러오기 실패'), h('p', {}, '새로고침 후에도 같으면 디스코드 건의하기'))); } }
 }
