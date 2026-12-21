@@ -42,10 +42,11 @@ function redraw(box, kids) {
 const svg = (tag, props, ...kids) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) el.setAttribute(k, v); el.append(...kids); return el; };
 const toast = (text) => { document.querySelector('.toast')?.remove(); const el = h('.toast', { role: 'status' }, text); document.body.append(el); setTimeout(() => el.remove(), 2600); };
 // PC 앱(desktop/)에서는 서버 대신 내려받은 판 파일을 쓴다. 앱을 그냥 켰으면 null
-const DESK = globalThis.desktop, SAVED = await DESK?.saved();
+const DESK = globalThis.desktop, SAVED = await DESK?.saved(), FIND = DESK?.online && !SAVED ? await import('./find.js') : null; // FIND: 앱에서 닉네임으로 찾은 판
 async function api(path, opt) {
   if (SAVED && path.startsWith('tier/')) return DESK.tier(path.slice(5));
   if (SAVED) return structuredClone(SAVED.api[path] ?? { failed: 404 });
+  if (FIND) return path.startsWith('tier/') ? FIND.tier(path.slice(5)) : path === 'clans' ? FIND.clans(opt.body) : { failed: 404 };
   const r = await fetch(`/api/${path}`, opt && { ...opt, headers: { 'Content-Type': 'application/json' } }), data = await r.json().catch(() => ({}));
   if (r.status === 401) { gate(); throw new Error('login'); }
   return Object.assign(data, r.ok ? {} : { failed: r.status });
@@ -65,11 +66,39 @@ function gate() {
     h('p', {}, '디스코드 배그 전적 채널의 ', h('b', {}, '🔑 웹 로그인'), ' 버튼 누르기 (브라우저마다 처음 한 번)')));
 }
 
-async function list() {
-  const all = await api('matches'), days = new Map();
+// 날짜별로 묶은 판 목록
+function byDay(all) {
+  const days = new Map();
   for (const g of all) { const d = ago(g.at); if (!days.has(d)) days.set(d, []); days.get(d).push(g); }
+  return [...days].map(([d, l]) => [h('h2', {}, d), l.map(game)]);
+}
+// PC 앱 첫 화면
+const profile = (name) => { location.hash = `p/${name}`; };
+function finder() {
+  const box = h('input', { type: 'search', placeholder: '스팀 배그 닉네임', 'aria-label': '스팀 배그 닉네임', autofocus: true, spellcheck: 'false', maxlength: 30 }), l = FIND.names();
+  app.replaceChildren(h('.gate.find', {}, h('h1', {}, '배그 복기'), h('form', { onsubmit: (e) => { e.preventDefault(); if (box.value.trim()) profile(box.value.trim()); } }, box, h('button.btn.main', {}, '검색')),
+    l.length > 0 && h('.chips', {}, l.map((n) => h('button.btn', { onclick: () => profile(n) }, n))), h('button.btn', { onclick: () => DESK.open() }, '파일 열기')));
+  box.focus();
+}
+// 찾은 사람의 최근 14일 판
+async function player(name, again) {
+  const here = location.hash, draw = (...kids) => { if (location.hash === here) app.replaceChildren(h('.list', {}, h('header', {}, h('a.btn', { href: '#' }, '← 검색'), h('h1', {}, name), h('button.btn', { onclick: () => player(name, true) }, '새로고침')), kids)); };
+  draw(h('p.dim', {}, '불러오는 중'));
+  const r = await FIND.search(name, again);
+  if (!r.id) return draw(h('p', {}, r.none ? '없는 닉네임 (대소문자 구분, 스팀만)' : r.wait ? `검색 한도, ${r.wait}초 후 새로고침` : '검색 실패, 인터넷 연결 확인'));
+  const rows = [], more = h('button.btn', { onclick: () => next() }, '더 보기');
+  const next = async () => {
+    more.disabled = true;
+    rows.push(...await Promise.all(r.matches.slice(rows.length, rows.length + 20).map((id) => FIND.row(id, r.id))));
+    more.disabled = false; draw(byDay(rows.filter((g) => g.at)), rows.every((g) => !g.at) && h('p.dim', {}, rows.length ? '매치를 불러오지 못함' : '최근 14일 매치 없음'), rows.length < r.matches.length && more);
+  };
+  await next();
+}
+
+async function list() {
+  const all = await api('matches');
   app.replaceChildren(h('.list', {}, h('header', {}, h('h1', {}, '배그 복기'), h('span.dim', {}, me.name), h('a.btn', { href: '#rp' }, '📈 점수 기준표'), h('a.btn', { href: 'https://github.com/tsusuu/bokgi/releases/latest', target: '_blank', rel: 'noreferrer' }, '💻 PC 앱'), h('button.btn', { onclick: async () => { await api('logout', { method: 'POST' }); gate(); } }, '로그아웃')),
-    all.length ? [...days].map(([d, l]) => [h('h2', {}, d), l.map(game)]) : h('p.dim', {}, '매치 없음')));
+    all.length ? byDay(all) : h('p.dim', {}, '매치 없음')));
 }
 function game(g) {
   if (g.state !== 'ok') return h('.game', {}, h('.pic'), h('span.dim', {}, g.state === 'wait' ? '수집 중' : '기록 없음'));
@@ -79,10 +108,11 @@ function game(g) {
     h('span.num', {}, `${i.rank ? `${points(i.rank, i.kills)}점, ` : ''}${i.kills}킬, 딜량 ${i.dmg.toLocaleString()}`, h('br'), h('span.dim', {}, new Date(g.at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }))));
 }
 
+const listHref = () => (FIND?.who() ? `#p/${FIND.who().name}` : '#');
 async function open(id, at) {
   app.replaceChildren(h('p.wait', {}, '불러오는 중'));
-  const [pack, all, habits] = await Promise.all([api(`match/${id}`), api('matches'), api(`habits/${id}`)]);
-  if (pack.failed) return app.replaceChildren(h('.gate', {}, h('h1', {}, pack.state === 'wait' ? '수집 중' : '기록 없음'), h('p', {}, pack.state === 'wait' ? '1~2분 후 새로고침' : '보관 기간(14일) 만료 또는 수집 실패'), h('p', {}, h('br'), h('a.btn', { href: '#' }, '매치 목록'))));
+  const [pack, all, habits] = await Promise.all(FIND ? [FIND.pack(id), FIND.row(id, FIND.who()?.id).then((r) => [r]), []] : [api(`match/${id}`), api('matches'), api(`habits/${id}`)]);
+  if (pack.failed) return app.replaceChildren(h('.gate', {}, h('h1', {}, pack.state === 'wait' ? '수집 중' : '기록 없음'), h('p', {}, pack.state === 'wait' ? '1~2분 후 새로고침' : '보관 기간(14일) 만료 또는 수집 실패'), h('p', {}, h('br'), h('a.btn', { href: listHref() }, '매치 목록'))));
   new View(new Match(pack), all.find((x) => x.id === id), at, habits.failed ? [] : habits);
 }
 
@@ -146,7 +176,7 @@ class View {
     this.card = h('.card', { hidden: true }); this.filmBox = h('.film', { hidden: true }); this.vs = h('.vs');
     this.teamsEl = h('.teams'); this.squad = h('.squad'); this.pane = h('.pane'); this.tabs = h('.tabs', { role: 'tablist' });
     const more = h('button.more-teams', { 'aria-expanded': false, onclick: () => { const on = this.left.classList.toggle('all'); more.setAttribute('aria-expanded', on); more.textContent = on ? '접기' : `${m.teams.length}팀 모두 보기`; } }, `${m.teams.length}팀 모두 보기`);
-    this.left = h('.left', {}, h('header.event', {}, DESK ? h('button.back', { onclick: () => DESK.open() }, '열기') : h('a.back', { href: '#' }, h('b', { 'aria-hidden': 'true' }, '‹'), '목록'), h('div', {}, h('small', {}, `${MODES[m.mode] ?? m.mode} ${TYPES[m.type] ?? ''} · ${new Date(m.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`), h('h1', {}, m.mapName), !DESK && h('button.save', { onclick: (e) => this.save(e.currentTarget) }, '다운로드'))),
+    this.left = h('.left', {}, h('header.event', {}, SAVED && !DESK.home ? h('button.back', { onclick: () => DESK.open() }, '열기') : h('a.back', SAVED ? { href: '#', onclick: (e) => { e.preventDefault(); DESK.home(); } } : { href: listHref() }, h('b', { 'aria-hidden': 'true' }, '‹'), '목록'), h('div', {}, h('small', {}, `${MODES[m.mode] ?? m.mode} ${TYPES[m.type] ?? ''} · ${new Date(m.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`), h('h1', {}, m.mapName), !DESK && h('button.save', { onclick: (e) => this.save(e.currentTarget) }, '다운로드'))),
       h('.thead', {}, ['#', '팀', '생존', '점수', '킬', '어시', '기절'].map((x) => h('span', {}, x))), this.teamsEl, m.teams.length > 8 && more);
     this.clock = h('b'); this.phase = h('span.phase'); this.liveTeams = h('b'); this.livePlayers = h('b'); this.playBtn = h('button.btn.main', { title: 'Space 재생, ←→ 5초(Shift 30초), N/P 다음·이전 장면', onclick: () => this.play(!this.playing), 'aria-label': '재생' }, '재생');
     this.rateBtn = h('button.btn', { 'aria-label': '재생 속도', onclick: () => { this.setRate(this.rate * 2 > (this.film?.v.max ?? 16) ? 1 : this.rate * 2); this.syncFilm(); } }, `${this.rate}배`);
@@ -573,6 +603,7 @@ class View {
 async function route() {
   stop();
   const [id, at] = SAVED ? [SAVED.id] : location.hash.slice(1).split('@');
+  if (FIND) return id === 'p' || !id ? finder() : id.startsWith('p/') ? player(decodeURIComponent(id.slice(2))) : open(id, at === undefined ? undefined : Number(at) * 10);
   if (DESK && !SAVED) return app.replaceChildren(h('.gate', {}, h('h1', {}, '배그 복기'), h('button.btn.main', { onclick: () => DESK.open() }, '파일 열기')));
   if (id === 'expired') return gate();
   try {

@@ -126,3 +126,6 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
 .rpgrid.cmp tr[aria-current=true] { background: var(--raise); } .rpgrid.cmp th button { color: var(--ours); text-decoration: underline; text-underline-offset: 3px; }
 .rp .note { margin-top: 22px; font-size: 13px; }
 @media (max-width: 640px) { .rpgrid.cmp { display: block; overflow-x: auto; } .rpgrid th, .rpgrid td { padding: 6px 6px; font-size: 13px; } }
+
+/* PC 앱 닉네임 검색 */
+.find form { display: flex; gap: 8px; margin-bottom: 14px; } .find input { flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; } .find .chips { margin-bottom: 28px; }

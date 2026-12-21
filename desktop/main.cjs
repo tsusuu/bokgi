@@ -2,9 +2,17 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, session, shell } = require('electron');
 const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url'), { parse } = require('./file.cjs');
 const WEB = app.isPackaged ? path.join(process.resourcesPath, 'web') : path.join(__dirname, '../web/public'), HOME = 'app://bokgi/index.html';
-const SITE = 'https://pubg-review.devsworker.workers.dev', RELEASES = 'https://github.com/tsusuu/bokgi/releases/latest';
+const SITE = (!app.isPackaged && process.env.BOKGI_SITE) || 'https://pubg-review.devsworker.workers.dev', RELEASES = 'https://github.com/tsusuu/bokgi/releases/latest';
 // 웹에서 새 화면을 받아 쓴다. 화면이 이 앱에 없는 기능을 부르게 되면 SHELL과 web/src/index.js의 SHELL을 함께 올린다
-const SHELL = 1, SCREEN = ['index.html', 'style.css', 'app.js', 'review.js', 'tube.js', 'rp.js'];
+const SHELL = 1, SCREEN = ['index.html', 'style.css', 'app.js', 'review.js', 'tube.js', 'rp.js', 'find.js', 'pack.js', 'stream.js', 'names.js'];
+// 화면이 부르는 바깥 주소. 검색은 우리 서버로, 판 기록은 배그에서 바로 받는다(키도 횟수 제한도 없다)
+const FAR = [[/^\/app\/(search|clans|tier\/account\.\w{1,64})$/, SITE], [/^\/pubg(\/matches\/[\w-]{1,64})$/, 'https://api.pubg.com/shards/steam'], [/^\/telemetry(\/[\w/.-]+\.json)$/, 'https://telemetry-cdn.pubg.com']];
+async function far(req, base, path) {
+  try {
+    const r = await net.fetch(base + path, req.method === 'POST' ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: await req.text() } : { headers: { Accept: 'application/vnd.api+json' } });
+    return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json' } });
+  } catch { return new Response('', { status: 502 }); }
+}
 let screen = null;
 const CSP = fs.readFileSync(path.join(WEB, '_headers'), 'utf8').match(/Content-Security-Policy: (.*)/)[1];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp' };
@@ -69,6 +77,7 @@ else {
   const win = (e) => BrowserWindow.fromWebContents(e.sender);
   ipcMain.handle('saved', (e) => shown.get(e.sender.id) ?? null);
   ipcMain.handle('open', (e) => choose(win(e)));
+  ipcMain.handle('home', (e) => { shown.delete(e.sender.id); win(e).reload(); });
   ipcMain.handle('drop', (e, l) => { for (const f of l) openFile(String(f), win(e)); });
   ipcMain.handle('tier', async (e, account) => {
     const ticket = shown.get(e.sender.id)?.tickets?.[account];
@@ -78,7 +87,9 @@ else {
   app.whenReady().then(async () => {
     if (app.isPackaged) await refresh();
     protocol.handle('app', async (req) => {
-      const u = new URL(req.url), file = path.join(WEB, decodeURIComponent(u.pathname)), type = TYPES[path.extname(file)];
+      const u = new URL(req.url), out = u.host === 'bokgi' && FAR.find(([re]) => re.test(u.pathname));
+      if (out) return far(req, out[1], out[1] === SITE ? u.pathname : u.pathname.match(out[0])[1]);
+      const file = path.join(WEB, decodeURIComponent(u.pathname)), type = TYPES[path.extname(file)];
       if (u.host !== 'bokgi' || !file.startsWith(WEB + path.sep) || !type) return new Response('', { status: 404 });
       const name = path.relative(WEB, file), headers = { 'Content-Type': type, 'Content-Security-Policy': CSP };
       if (screen && Object.hasOwn(screen, name)) return new Response(screen[name], { headers });

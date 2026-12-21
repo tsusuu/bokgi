@@ -1,0 +1,102 @@
+// 판 기록 파일(텔레메트리, 약 25MB)에서 복기에 쓸 것만 추려 작게 묶는다. 계산은 하지 않는다: 분석은 화면(public/review.js)에서 하므로 분석을 고쳐도 다시 받을 필요가 없다. 웹에서는 서버가, PC 앱에서는 앱이(find.js) 돌린다.
+// 시간은 판 시작 뒤 0.1초 단위, 자리는 m. 사람·물건은 목록의 번호로 적는다.
+import { WEAPONS, USE } from './names.js';
+
+// 묶음 형식이 바뀌면 올린다. 배그에 기록이 남아 있는 판은 웹이 새 형식으로 다시 읽는다(index.js의 Store)
+export const PACK = 2;
+const ATTACH = [[/Upper_(DotSight|Holosight)/, '도트·홀로'], [/Upper_Aimpoint/, '2배율'], [/Upper_Scope3x/, '3배율'], [/Upper_ACOG/, '4배율'], [/Upper_DualOptic/, '4배율 겸용'], [/Upper_Scope6x/, '6배율'], [/Upper_CQBSS/, '8배율'], [/Upper_PM2/, '15배율'], [/Upper_Thermal/, '열화상'],
+  [/Muzzle_Suppressor/, '소음기'], [/Muzzle_Compensator/, '보정기'], [/Muzzle_FlashHider/, '소염기'], [/Muzzle_Choke/, '초크'], [/Muzzle_AR_MuzzleBrake/, '머즐 브레이크'], [/Lower_TiltedGrip/, '틸티드 그립'], [/Stock_UZI/, '개머리판'], [/Muzzle_Duckbill/, '덕빌'], [/Lower_Foregrip/, '수직 손잡이'], [/Lower_AngledForeGrip/, '앵글 손잡이'], [/Lower_HalfGrip/, '하프 그립'], [/Lower_ThumbGrip/, '엄지 그립'], [/Lower_LightweightForeGrip/, '라이트 그립'], [/Lower_LaserPointer/, '레이저'],
+  [/Magazine_ExtendedQuickDraw/, '대용량 퀵드로우'], [/Magazine_Extended/, '대용량 탄창'], [/Magazine_QuickDraw/, '퀵드로우'], [/CheekPad/, '칙패드'], [/Stock_AR_Composite/, '전술 개머리판'], [/Stock_AR_Heavy/, '헤비 개머리판'], [/BulletLoops/, '탄띠']];
+const CARS = [[/Dacia/, '다시아'], [/UAZ/, 'UAZ'], [/Buggy/, '버기'], [/Mirado/, '미라도'], [/PickupTruck/, '픽업트럭'], [/Porter/, '포터'], [/CoupeRB/, '쿠페 RB'], [/PonyCoupe/, '포니 쿠페'], [/Motorbike|Motorcycle/, '오토바이'], [/Motorglider/, '글라이더'], [/BRDM/, 'BRDM'], [/Boat|PG117/, '보트'], [/AquaRail/, '아쿠아레일'], [/Niva/, '지마'], [/Van|Rony/, '밴'], [/Tukshai/, '툭샤이'], [/Scooter/, '스쿠터'], [/ATV/, 'ATV'], [/Dirtbike/, '더트바이크'], [/Blanc/, '블랑'], [/Pillar/, '필러'], [/Bicycle|MountainBike/, '자전거'], [/Emergency/, '비상 호출']];
+// 물건·총·탈것 이름. 모르는 것은 원래 이름에서 앞뒤만 뗀다
+export function label(id) {
+  if (USE[id]) return USE[id];
+  if (AMMO.test(id)) return '탄약';
+  const lv = id.match(/^Item_(Head|Armor|Back)_.*_Lv(\d)/);
+  if (lv) return `${lv[2]}레벨 ${{ Head: '헬멧', Armor: '조끼', Back: '가방' }[lv[1]]}`;
+  const w = id.match(/^(?:Item_Weapon_|Weap)(.+?)_C/)?.[1];
+  if (w) return WEAPONS[w] ?? w;
+  return ATTACH.find(([re]) => re.test(id))?.[1] ?? CARS.find(([re]) => re.test(id))?.[1] ?? id.replace(/^(Item_|BP_|Damage_)/, '').replace(/_C$/, '');
+}
+
+const KEEP = /^Item_(Weapon|Heal|Boost|Head|Armor|Back|Attach_Weapon)_/; // 탄약·옷은 뺀다
+const AMMO = /^Item_Ammo_/; // 탄약은 다른 팀 상자에서 챙긴 것만 적는다
+const SKIP = /CollaboDoll|StartParachutePack/;
+const PICK = { LogItemPickup: 1, LogItemPickupFromLootBox: 1, LogItemPickupFromCarepackage: 1, LogItemPickupFromVehicleTrunk: 1, LogItemPickupFromCustomPackage: 1, LogItemDrop: -1, LogItemPutToVehicleTrunk: -1 };
+
+// match: /matches 응답. take(기록 글자)를 끝까지 부른 뒤 finish()
+export function packer(match) {
+  const { attributes: a } = match.data, inc = match.included, people = new Map(inc.filter((x) => x.type === 'participant').map((x) => [x.id, x.attributes.stats]));
+  const players = [], no = new Map(), strings = [], sno = new Map(), tracks = [], last = [];
+  for (const r of inc.filter((x) => x.type === 'roster')) for (const d of r.relationships.participants.data) {
+    const s = people.get(d.id);
+    no.set(s.playerId, players.length);
+    players.push({ a: s.playerId, n: s.name, t: r.attributes.stats.teamId, r: r.attributes.stats.rank, k: s.kills, as: s.assists, dm: Math.round(s.damageDealt), kn: s.DBNOs, hs: s.headshotKills, rv: s.revives, sv: Math.round(s.timeSurvived), ft: Math.round(s.walkDistance), rd: Math.round(s.rideDistance), lk: Math.round(s.longestKill ?? 0), wp: s.weaponsAcquired ?? 0 });
+    tracks.push([]); last.push(null);
+  }
+  const str = (v) => { v ??= ''; if (!sno.has(v)) { sno.set(v, strings.length); strings.push(v); } return sno.get(v); };
+  const who = (c) => no.get(c?.accountId) ?? -1; // -1: 자기장 등 사람이 아님
+  const out = { zones: [], phases: [], shots: [], dmg: [], knocks: [], kills: [], revives: [], throws: [], uses: [], items: [], wears: [], rides: [], drops: [], armor: [], cars: [] };
+  let start = null;
+  // 사건에 딸린 자리까지 모아 1초 안팎 간격의 이동 기록을 만든다. 0.5초 안에 거의 안 움직였으면 뺀다
+  const seen = (t, c, force) => {
+    const i = who(c);
+    if (i < 0 || !c.location || (c.location.x === 0 && c.location.y === 0)) return i;
+    const p = [t, Math.round(c.location.x / 100), Math.round(c.location.y / 100), Math.round(c.location.z / 100), Math.round(c.health), (c.isInVehicle ? 1 : 0) | (c.isInBlueZone ? 2 : 0) | (c.isDBNO ? 4 : 0)], q = last[i];
+    if (q && t < q[0]) return i; // 기록 순서가 뒤바뀐 것
+    if (q && !force && t - q[0] < 5 && Math.hypot(p[1] - q[1], p[2] - q[2]) < 3 && p[4] === q[4] && p[5] === q[5]) return i;
+    if (q && p.every((v, k) => v === q[k])) return i;
+    tracks[i].push(p); last[i] = p;
+    return i;
+  };
+  // 상자·트렁크·보급에서 주우면 같은 일이 두 종류로 한 번씩 적힌다. 하나만 센다
+  const picked = new Map();
+  const item = (type, row, box) => { // row: [때, 사람, 물건, 개수], 다른 팀 상자에서 꺼냈으면 끝에 1
+    const k = row.slice(1).map(Math.abs).join(), p = picked.get(k);
+    if (box) row.push(1);
+    if (p && row[0] - p[0] <= 3 && p[1] !== type && (p[1] === 'LogItemPickup' || type === 'LogItemPickup')) { picked.delete(k); if (box) p[2][4] = 1; return; }
+    if (PICK[type] > 0) picked.set(k, [row[0], type, row]);
+    out.items.push(row);
+  };
+  const take = (part) => {
+    const type = part.slice(0, part.indexOf('"'));
+    if (!type || type === 'LogHeal' || type === 'LogPlayerCreate' || type === 'LogObjectDestroy') return;
+    const e = JSON.parse(`{"_T":"${part}`), at = Date.parse(e._D);
+    if (type === 'LogMatchStart') { start = at; return; }
+    if (start === null || (e.common?.isGame ?? 1) < 0.1) return; // 시작 전 대기 섬
+    const t = Math.round((at - start) / 100), id = e.item?.itemId ?? '';
+    if (type === 'LogGameStatePeriodic') {
+      const g = e.gameState, m = (v) => Math.round(v / 100);
+      out.zones.push([t, m(g.safetyZonePosition.x), m(g.safetyZonePosition.y), m(g.safetyZoneRadius), m(g.poisonGasWarningPosition.x), m(g.poisonGasWarningPosition.y), m(g.poisonGasWarningRadius), m(g.redZonePosition.x), m(g.redZonePosition.y), m(g.redZoneRadius)]);
+      return;
+    }
+    if (type === 'LogPhaseChange') { out.phases.push([t, e.phase]); return; }
+    if (type === 'LogCarePackageLand') { const l = e.itemPackage.location; out.drops.push([t, Math.round(l.x / 100), Math.round(l.y / 100), ...e.itemPackage.items.map((i) => str(i.itemId))]); return; }
+    const c = seen(t, e.character), v = seen(t, e.victim, true), k = seen(t, e.attacker ?? e.finisher ?? e.killer ?? e.reviver, type !== 'LogPlayerAttack');
+    if (type === 'LogPlayerAttack') { if (e.attackType === 'Weapon' && ['Main', 'Handgun'].includes(e.weapon.subCategory)) out.shots.push([t, k, str(e.weapon.itemId)]); }
+    else if (type === 'LogPlayerUseThrowable') { if (!SKIP.test(e.weapon.itemId)) out.throws.push([t, k, str(e.weapon.itemId)]); }
+    else if (type === 'LogPlayerTakeDamage') { if (e.damage > 0) out.dmg.push([t, k, v, Math.round(e.damage * 10), str(e.damageTypeCategory), str(e.damageCauserName), str(e.damageReason)]); }
+    else if (type === 'LogPlayerMakeGroggy') out.knocks.push([t, k, v, str(e.damageTypeCategory), str(e.damageCauserName), str(e.damageReason), Math.round(e.distance / 100), e.dBNOId]);
+    else if (type === 'LogPlayerKillV2') { const d = e.finishDamageInfo ?? e.killerDamageInfo ?? {}; out.kills.push([t, who(e.finisher ?? e.killer), who(e.killer), v, str(d.damageTypeCategory), str(d.damageCauserName), str(d.damageReason), Math.round((d.distance ?? 0) / 100), e.isSuicide ? 1 : 0, ...(e.assists_AccountId ?? []).map((id) => no.get(id)).filter((i) => i !== undefined)]); }
+    else if (type === 'LogPlayerRevive') out.revives.push([t, k, v]);
+    else if (type === 'LogArmorDestroy') out.armor.push([t, k, v, str(id)]);
+    else if (type === 'LogVehicleRide' || type === 'LogVehicleLeave') out.rides.push([t, c, str(e.vehicle.vehicleId), e.seatIndex, type === 'LogVehicleRide' ? 1 : 0]);
+    else if (type === 'LogVehicleDestroy' || type === 'LogWheelDestroy') out.cars.push([t, k, str(e.vehicle.vehicleId), Math.round(e.vehicle.location.x / 100), Math.round(e.vehicle.location.y / 100), type === 'LogWheelDestroy' ? 0 : 1]);
+    else if (type === 'LogItemUse') { if (KEEP.test(id) && !id.startsWith('Item_Back')) out.uses.push([t, c, str(id)]); }
+    else if (PICK[type]) { const box = type === 'LogItemPickupFromLootBox' && e.ownerTeamId !== e.character?.teamId; if ((KEEP.test(id) || (box && AMMO.test(id))) && !SKIP.test(id)) item(type, [t, c, str(id), PICK[type] * e.item.stackCount], box); }
+    else if (type === 'LogItemEquip' || type === 'LogItemUnequip') { if (/^Item_(Weapon|Head|Armor|Back)_/.test(id) && !SKIP.test(id)) out.wears.push([t, c, str(id), type === 'LogItemEquip' ? 1 : 0]); }
+    else if (type === 'LogItemAttach' || type === 'LogItemDetach') out.wears.push([t, c, str(e.childItem.itemId), type === 'LogItemAttach' ? 3 : 2, str(e.parentItem.itemId)]);
+    else if (type === 'LogParachuteLanding') out.rides.push([t, c, str('parachute'), 0, 0]);
+  };
+  // 앞 값과의 차이로 적어 크기를 줄인다(review.js의 unpack이 되돌린다)
+  const flat = (rows, n) => rows.flatMap((r, i) => r.map((v, k) => (k < n && i ? v - rows[i - 1][k] : v)));
+  const finish = () => ({ v: PACK, id: match.data.id, map: a.mapName, at: start ?? Date.parse(a.createdAt), mode: a.gameMode, type: a.isCustomMatch ? 'custom' : a.matchType, dur: a.duration, players, tracks: tracks.map((x) => flat(x, 4)),
+    ...Object.fromEntries(Object.entries(out).map(([k, rows]) => [k, rows.map((r, i) => [i ? r[0] - rows[i - 1][0] : r[0], ...r.slice(1)])])), strings, names: strings.map((x) => (x ? label(x) : '')) });
+  return { take, finish };
+}
+
+// 목록에 보일 요약. out: finish()의 결과, ours: 우리 팀 계정들
+export function info(out, ours) {
+  const mine = out.players.filter((x) => ours.includes(x.a)), team = mine[0]?.t ?? null, squad = out.players.filter((x) => x.t === team);
+  return { v: PACK, at: out.at, map: out.map, mode: out.mode, type: out.type, dur: out.dur, team, rank: mine[0]?.r ?? null, teams: new Set(out.players.map((x) => x.t)).size, kills: squad.reduce((a, x) => a + x.k, 0), dmg: squad.reduce((a, x) => a + x.dm, 0), names: squad.map((x) => x.n) };
+}
