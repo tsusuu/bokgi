@@ -6,7 +6,7 @@ const SITE = (!app.isPackaged && process.env.BOKGI_SITE) || 'https://pubg-review
 // 웹에서 새 화면을 받아 쓴다. 화면이 이 앱에 없는 기능을 부르게 되면 SHELL과 web/src/index.js의 SHELL을 함께 올린다
 const SHELL = 1, SCREEN = ['index.html', 'style.css', 'app.js', 'review.js', 'tube.js', 'rp.js', 'find.js', 'pack.js', 'stream.js', 'names.js'];
 // 화면이 부르는 바깥 주소. 검색은 우리 서버로, 판 기록은 배그에서 바로 받는다(키도 횟수 제한도 없다)
-const FAR = [[/^\/app\/(search|clans|tier\/account\.\w{1,64})$/, SITE], [/^\/pubg(\/matches\/[\w-]{1,64})$/, 'https://api.pubg.com/shards/steam'], [/^\/telemetry(\/[\w/.-]+\.json)$/, 'https://telemetry-cdn.pubg.com']];
+const FAR = [[/^\/app\/(search|clans|level|tier\/account\.\w{1,64})$/, SITE], [/^\/pubg(\/matches\/[\w-]{1,64})$/, 'https://api.pubg.com/shards/steam'], [/^\/telemetry(\/[\w/.-]+\.json)$/, 'https://telemetry-cdn.pubg.com']];
 async function far(req, base, path) {
   try {
     const r = await net.fetch(base + path, req.method === 'POST' ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: await req.text() } : { headers: { Accept: 'application/vnd.api+json' } });
@@ -43,7 +43,8 @@ function updates() {
   if (mac) autoUpdater.on('update-available', async (i) => { if (await ask(`새 버전 ${i.version}`, '다운로드')) shell.openExternal(RELEASES); });
   autoUpdater.on('update-downloaded', async (i) => { if (await ask(`새 버전 ${i.version}`, '다시 시작')) autoUpdater.quitAndInstall(true, true); });
   autoUpdater.checkForUpdates().catch(() => {});
-  return async () => { const r = await autoUpdater.checkForUpdates().catch(() => null); if (!r?.isUpdateAvailable) dialog.showMessageBox({ message: r ? `최신 버전 (${app.getVersion()})` : '업데이트 확인 실패' }); };
+  // quiet: 결과를 설정창이 보여 준다. 새 버전이 있으면 위의 창이 뜬다
+  return async (quiet) => { const r = await autoUpdater.checkForUpdates().catch(() => null); if (quiet !== true && !r?.isUpdateAvailable) dialog.showMessageBox({ message: r ? `최신 버전 (${app.getVersion()})` : '업데이트 확인 실패' }); return r && { next: r.isUpdateAvailable ? r.updateInfo.version : null }; };
 }
 
 function openFile(file, from) {
@@ -101,9 +102,10 @@ else {
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/embed/*'] }, (d, done) => done({ requestHeaders: { ...d.requestHeaders, Referer: 'https://com.devsworker.bokgi/' } }));
     session.defaultSession.setPermissionRequestHandler((_, what, done) => done(what === 'fullscreen'));
     const mac = process.platform === 'darwin', check = app.isPackaged && !process.env.CI ? updates() : null;
+    ipcMain.handle('version', () => app.getVersion()); ipcMain.handle('update', () => check?.(true) ?? null);
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       ...(mac ? [{ role: 'appMenu' }] : []),
-      { label: '파일', submenu: [{ label: '열기…', accelerator: 'CmdOrCtrl+O', click: (_, w) => choose(w) }, ...(mac ? [{ label: '최근 항목', role: 'recentDocuments', submenu: [{ label: '지우기', role: 'clearRecentDocuments' }] }] : []), { type: 'separator' }, ...(check ? [{ label: `업데이트 확인 (${app.getVersion()})`, click: check }] : []), { label: '닫기', role: 'close' }] },
+      { label: '파일', submenu: [{ label: '열기…', accelerator: 'CmdOrCtrl+O', click: (_, w) => choose(w) }, ...(mac ? [{ label: '최근 항목', role: 'recentDocuments', submenu: [{ label: '지우기', role: 'clearRecentDocuments' }] }] : []), { type: 'separator' }, ...(check ? [{ label: `업데이트 확인 (${app.getVersion()})`, click: () => check() }] : []), { label: '닫기', role: 'close' }] },
       { label: '편집', submenu: [{ label: '복사', role: 'copy' }, { label: '붙여넣기', role: 'paste' }, { label: '모두 선택', role: 'selectAll' }] },
       { label: '보기', submenu: [{ label: '확대', role: 'zoomIn' }, { label: '축소', role: 'zoomOut' }, { label: '원래 크기', role: 'resetZoom' }, { type: 'separator' }, { label: '전체 화면', role: 'togglefullscreen' }] },
     ]));

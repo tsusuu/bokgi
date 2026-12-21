@@ -1,6 +1,7 @@
 // 판 하나를 복기용으로 분석한다. 화면 없이 계산만 하며 시간은 판 시작 뒤 0.1초 단위, 거리는 m. 기록에 없는 것(시선, 벽에 가림, 음성)은 추측하지 않는다.
 export const clock = (t) => `${String(Math.floor(t / 600)).padStart(2, '0')}:${String(Math.floor(t / 10) % 60).padStart(2, '0')}`;
 export const MAPS = { Baltic_Main: ['에란겔', 8160, 'Erangel_Main'], Erangel_Main: ['에란겔', 8160, 'Erangel_Main'], Desert_Main: ['미라마', 8160, 'Miramar_Main'], Tiger_Main: ['태이고', 8160, 'Taego_Main'], Neon_Main: ['론도', 8160, 'Rondo_Main'], DihorOtok_Main: ['비켄디', 8160, 'Vikendi_Main'], Kiki_Main: ['데스턴', 8160, 'Deston_Main'], Savage_Main: ['사녹', 4080, 'Sanhok_Main'], Chimera_Main: ['파라모', 3060, 'Paramo_Main'], Summerland_Main: ['카라킨', 2040, 'Karakin_Main'], Heaven_Main: ['헤이븐', 1020, null] };
+import { label } from './pack.js';
 const KINDS = [[/BlueZoneGrenade/, '블루존 수류탄'], [/BlueZone/, '자기장'], [/RedZone|BlackZone/, '폭격'], [/Drown/, '익사'], [/Fall/, '추락'], [/Vehicle/, '차량'], [/Grenade/, '수류탄'], [/Molotov|Fire/, '화염'], [/Panzer/, '판처파우스트'], [/Punch|Kick|Melee/, '근접'], [/Mortar/, '박격포'], [/DBNO|Groggy/, '과다출혈']];
 const UTIL = /Grenade|Molotov|Fire|Panzer|Mortar|C4|Sticky/;
 // 탈것 모양. 기록의 이름으로 나누고, 나머지 탈것은 차로 본다(박격포는 탈것이 아님)
@@ -18,7 +19,7 @@ export const PLACE = [10, 6, 5, 4, 3, 2, 1, 1];
 
 export class Match {
   constructor(p) {
-    Object.assign(this, { v: p.v, id: p.id, map: p.map, at: p.at, mode: p.mode, type: p.type, players: p.players, names: p.names, strings: p.strings });
+    Object.assign(this, { v: p.v, id: p.id, map: p.map, at: p.at, mode: p.mode, type: p.type, players: p.players, names: p.strings.map((x) => (x ? label(x) : '')), strings: p.strings });
     [this.mapName, this.size, this.mapFile] = MAPS[p.map] ?? [p.map, 8160, null];
     const back = (rows) => { let t = 0; return rows.map(([d, ...r]) => [t += d, ...r]); };
     for (const k of ['zones', 'phases', 'shots', 'dmg', 'knocks', 'kills', 'revives', 'throws', 'uses', 'items', 'wears', 'rides', 'drops', 'armor', 'cars']) this[k] = back(p[k]);
@@ -314,6 +315,7 @@ export function person(m, i) {
 }
 
 const NOT_GUN = /Bomb|Grenade|Molotov|FlashBang|C4|Pickaxe|Zipline|_Pan_|Machete|Sickle|Cowbar|Crowbar|Repair|Flare|Shield|TraumaBag|Drone|Spotter/;
+const SLOTS = ['_Upper_', '_SideRail_', '_Muzzle_', '_Lower_', '_Magazine_', '_Stock_'], BAG = ['MedKit', 'FirstAid', 'Bandage', 'Adrenaline', 'PainKiller', 'EnergyDrink', 'Weapon_Grenade', 'Smoke', 'Molotov', 'Flash', 'Bluezone'];
 // 그 순간 들고 있던 총과 부착물, 방어구, 소모품
 export function loadout(m, i, t) {
   const guns = new Map(), gear = new Map(), bag = new Map(), born = m.lives[i].findLast((l) => l[0] <= t)?.[0] ?? 0;
@@ -321,13 +323,15 @@ export function loadout(m, i, t) {
     if (at > t) break;
     if (p !== i || at < born) continue;
     const s = m.strings[id];
-    if (op === 1) { if (/^Item_Weapon/.test(s)) { if (NOT_GUN.test(s)) continue; if (!guns.has(s)) guns.set(s, { name: m.names[id], parts: new Set() }); } else gear.set(s.split('_')[1], m.names[id]); }
-    else if (op === 0) { guns.delete(s); if (gear.get(s.split('_')[1]) === m.names[id]) gear.delete(s.split('_')[1]); }
-    else { const w = guns.get(m.strings[parent]); if (w) op === 3 ? w.parts.add(m.names[id]) : w.parts.delete(m.names[id]); }
+    if (op === 1) { if (/^Item_Weapon/.test(s)) { if (NOT_GUN.test(s)) continue; if (!guns.has(s)) guns.set(s, { id: s, name: m.names[id], parts: new Set() }); } else gear.set(s.split('_')[1], id); }
+    else if (op === 0) { guns.delete(s); if (gear.get(s.split('_')[1]) === id) gear.delete(s.split('_')[1]); }
+    else { const w = guns.get(m.strings[parent]); if (w) op === 3 ? w.parts.add(id) : w.parts.delete(id); }
   }
-  const put = (id, n) => { if (/^Item_(Heal|Boost)|Bomb|Grenade|Molotov|FlashBang|C4/.test(m.strings[id]) && !/_Ammo/.test(m.strings[id])) bag.set(m.names[id], Math.max(0, (bag.get(m.names[id]) ?? 0) + n)); };
+  const put = (id, n) => { if (/^Item_(Heal|Boost)|Bomb|Grenade|Molotov|FlashBang|C4/.test(m.strings[id]) && !/_Ammo/.test(m.strings[id])) bag.set(id, Math.max(0, (bag.get(id) ?? 0) + n)); };
   for (const [l, f] of [[m.items, (x) => x[3]], [m.uses, () => -1], [m.throws, () => -1]]) for (const x of l) { if (x[0] > t) break; if (x[1] === i && x[0] >= born) put(x[2], f(x)); }
-  return { guns: [...guns.values()].map((g) => ({ name: g.name, parts: [...g.parts] })), gear: [...gear.values()], bag: [...bag].filter((x) => x[1]) };
+  const it = (id) => ({ id: m.strings[id], name: m.names[id] }), nth = (list, s) => list.findIndex((x) => s.includes(x));
+  const have = [...bag].filter((x) => x[1]).map(([id, n]) => ({ ...it(id), n })).sort((a, b) => nth(BAG, a.id) - nth(BAG, b.id)), heal = (x) => /^Item_(Heal|Boost)/.test(x.id);
+  return { guns: [...guns.values()].map((g) => ({ ...g, parts: [...g.parts].map(it).sort((a, b) => nth(SLOTS, a.id) - nth(SLOTS, b.id)) })), gear: ['Head', 'Armor', 'Back'].filter((k) => gear.has(k)).map((k) => it(gear.get(k))), heal: have.filter(heal), nade: have.filter((x) => !heal(x)) };
 }
 
 // 복기할 만한 순간을 시간순으로

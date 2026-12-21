@@ -1,7 +1,7 @@
 // 화면. 계산은 review.js가 한다.
 import { Match, MAPS, PLACE, clock, fights, rotations, person, loadout, moments, upto, fightDetail, exchange, killers, ammo } from './review.js';
 import { Tube, tubeId } from './tube.js';
-import { KILLS, RANKS, tierOf, grid, byRank, cut, cuts, bands, start, within, FLOORS } from './rp.js';
+import { KILLS, RANKS, tierOf, grid, byRank, cut, cuts, bands, start, within, FLOORS, METRICS, floorOf, versus } from './rp.js';
 
 const app = document.getElementById('app'), MODES = { squad: '스쿼드 TPP', 'squad-fpp': '스쿼드 FPP', duo: '듀오 TPP', 'duo-fpp': '듀오 FPP', solo: '솔로 TPP', 'solo-fpp': '솔로 FPP' }, TYPES = { competitive: '경쟁전', official: '일반전', custom: '커스텀' };
 // 대회 점수(SUPER 규정): 순위 점수 + 킬 1점
@@ -9,6 +9,10 @@ const points = (rank, kills) => (PLACE[rank - 1] ?? 0) + kills;
 const C = { ours: '#ffd23f', foe: '#ff8163', blue: '#69b1ff', ink: '#edf2ee', dim: '#a3b7b5', line: '#3d545a', panel: '#223338', raise: '#2c4046' };
 // 적 팀 색(등수 순). 팀이 더 많으면 돌려쓰고, 번호로 구분한다. 노랑은 보고 있는 팀, 파랑은 자기장이라 비워 둔다
 const TEAMS = ['#ff6b5e', '#4fd9f0', '#7ee35a', '#ff9ff3', '#ff9a3c', '#b79bff', '#2fd6b0', '#ff5fa8', '#e4e8e6', '#d98a5b', '#a6c34c', '#d46bff', '#8fa9c4', '#f2b8a0', '#5fb878'];
+const SMOKE = 400; // 연막 지속 40초(배그 관전 화면 기준)
+// 아이템 그림. 그림이 없는 새 아이템이면 이름 첫 글자들만
+const icon = (x) => (missing.has(x.id) ? h('i', {}, x.name.slice(0, 2)) : h('img', { src: `icons/${x.id}.webp`, alt: '', 'data-n': x.name.slice(0, 2), onerror: ({ target: o }) => { missing.add(o.src.match(/([^/]+)\.webp$/)[1]); o.replaceWith(h('i', {}, o.dataset.n)); } }));
+const missing = new Set();
 // 탈것 그림 [팀 색으로 칠할 몸통, 어둡게 칠할 창·바퀴]
 const dot = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
 const ICONS = Object.fromEntries(Object.entries({
@@ -46,7 +50,7 @@ const DESK = globalThis.desktop, SAVED = await DESK?.saved(), FIND = DESK?.onlin
 async function api(path, opt) {
   if (SAVED && path.startsWith('tier/')) return DESK.tier(path.slice(5));
   if (SAVED) return structuredClone(SAVED.api[path] ?? { failed: 404 });
-  if (FIND) return path.startsWith('tier/') ? FIND.tier(path.slice(5)) : path === 'clans' ? FIND.clans(opt.body) : { failed: 404 };
+  if (FIND) return path.startsWith('tier/') ? FIND.tier(path.slice(5)) : path === 'clans' ? FIND.clans(opt.body) : path.startsWith('level/') ? FIND.level() : { failed: 404 };
   const r = await fetch(`/api/${path}`, opt && { ...opt, headers: { 'Content-Type': 'application/json' } }), data = await r.json().catch(() => ({}));
   if (r.status === 401) { gate(); throw new Error('login'); }
   return Object.assign(data, r.ok ? {} : { failed: r.status });
@@ -56,7 +60,44 @@ const km = (v) => `${(v / 1000).toFixed(1)}km`, counts = (o) => Object.entries(o
 const BLINK = [8, 26, 14, 20, 30, 10, 32, 18, 24, 12], calm = matchMedia('(prefers-reduced-motion: reduce)');
 const m1 = (v) => `${Math.round(v)}m`, sec = (v) => `${Math.round(v)}초`, pct = (a, b) => (b ? `${Math.round(a / b * 100)}%` : '-');
 const ago = (t) => new Date(t).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
-let me = null, stop = () => {};
+let me = null, view = null, stop = () => {};
+
+// ── 설정: UI 배율(이 브라우저·앱에만 남는다)과 전체화면 ──
+const ui = () => Math.min(1.5, Math.max(0.7, Number(localStorage.ui) || 1));
+const setUi = (v) => { localStorage.ui = v; document.documentElement.style.setProperty('--ui', ui()); dispatchEvent(new Event('resize')); };
+const full = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+const fullButton = () => document.fullscreenEnabled && h('button.btn.wide', { 'data-full': 1, onclick: full }, document.fullscreenElement ? '전체화면 해제' : '전체화면');
+document.addEventListener('fullscreenchange', () => { for (const b of document.querySelectorAll('[data-full]')) b.textContent = document.fullscreenElement ? '전체화면 해제' : '전체화면'; });
+document.documentElement.style.setProperty('--ui', ui());
+function settings() {
+  const show = () => { bar.value = Math.round(ui() * 100); out.textContent = `${bar.value}%`; };
+  const bar = h('input', { type: 'range', id: 'ui', min: 70, max: 150, step: 5, oninput: () => { setUi(bar.value / 100); show(); } }), out = h('output', { for: 'ui' });
+  const ver = h('b', {}, ''), up = h('button.btn', { onclick: async () => {
+    up.disabled = true; up.textContent = '확인 중';
+    const r = await DESK.update(); up.disabled = false; up.textContent = !r ? '확인 실패, 다시' : r.next ? `새 버전 ${r.next}` : '최신 버전';
+  } }, '업데이트 확인');
+  const box = h('dialog.settings', { 'aria-label': '설정', onclose: () => box.remove(), onclick: (e) => { if (e.target === box) box.close(); } }, h('div', {}, h('header', {}, h('h2', {}, '설정'), h('button.btn', { onclick: () => box.close() }, '닫기')),
+    h('label', { for: 'ui' }, 'UI 배율'), h('.set', {}, bar, out, h('button.btn', { onclick: () => { setUi(1); show(); } }, '기본값')), fullButton(),
+    DESK && h('.set.line', {}, h('span', {}, '버전 ', ver), DESK.update ? up : h('a.btn', { href: 'https://github.com/tsusuu/bokgi/releases/latest', target: '_blank', rel: 'noreferrer' }, '최신 버전')),
+    h('a', { href: `${DESK ? 'https://pubg-review.devsworker.workers.dev' : ''}/privacy`, target: '_blank', rel: 'noreferrer' }, '개인정보 처리방침')));
+  DESK?.version?.().then((v) => { ver.textContent = v; });
+  show(); document.body.append(box); box.showModal();
+}
+// ── 끌어다 놓기: 영상 파일과 유튜브 링크는 보고 있는 매치의 VOD로, .bokgi는 앱(desktop/preload.cjs)이 받아 연다 ──
+const isVideo = (f) => f.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv)$/i.test(f.name);
+addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drop'); });
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
+document.addEventListener('drop', (e) => {
+  e.preventDefault(); document.body.classList.remove('drop');
+  const files = [...e.dataTransfer.files], film = files.find(isVideo), link = files.length ? '' : e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+  if (files.some((f) => /\.bokgi$/i.test(f.name))) return DESK || toast('백업 파일은 PC 앱에서 열기');
+  e.stopPropagation(); // 앱이 .bokgi가 아닌 파일을 열려다 오류 창을 띄우지 않게
+  if (!film && !link) return files.length ? toast('영상이나 .bokgi 파일만 열 수 있음') : null;
+  if (!view) return toast('매치를 먼저 열기');
+  view.aside.classList.remove('shut'); view.tab = 'VOD'; view.fight = null;
+  film ? view.openFile(film) : view.openTube(link.trim());
+});
+const gear = () => h('button.btn.wide', { onclick: settings }, '설정');
 
 function gate() {
   stop();
@@ -77,12 +118,12 @@ const profile = (name) => { location.hash = `p/${name}`; };
 function finder() {
   const box = h('input', { type: 'search', placeholder: '스팀 배그 닉네임', 'aria-label': '스팀 배그 닉네임', autofocus: true, spellcheck: 'false', maxlength: 30 }), l = FIND.names();
   app.replaceChildren(h('.gate.find', {}, h('h1', {}, '배그 복기'), h('form', { onsubmit: (e) => { e.preventDefault(); if (box.value.trim()) profile(box.value.trim()); } }, box, h('button.btn.main', {}, '검색')),
-    l.length > 0 && h('.chips', {}, l.map((n) => h('button.btn', { onclick: () => profile(n) }, n))), h('button.btn', { onclick: () => DESK.open() }, '파일 열기')));
+    l.length > 0 && h('.chips', {}, l.map((n) => h('button.btn', { onclick: () => profile(n) }, n))), h('.chips', {}, h('button.btn', { onclick: () => DESK.open() }, '파일 열기'), fullButton(), gear())));
   box.focus();
 }
 // 찾은 사람의 최근 14일 판
 async function player(name, again) {
-  const here = location.hash, draw = (...kids) => { if (location.hash === here) app.replaceChildren(h('.list', {}, h('header', {}, h('a.btn', { href: '#' }, '← 검색'), h('h1', {}, name), h('button.btn', { onclick: () => player(name, true) }, '새로고침')), kids)); };
+  const here = location.hash, draw = (...kids) => { if (location.hash === here) app.replaceChildren(h('.list', {}, h('header', {}, h('a.btn', { href: '#' }, '← 검색'), h('h1', {}, name), h('button.btn', { onclick: () => player(name, true) }, '새로고침'), gear()), kids)); };
   draw(h('p.dim', {}, '불러오는 중'));
   const r = await FIND.search(name, again);
   if (!r.id) return draw(h('p', {}, r.none ? '없는 닉네임 (대소문자 구분, 스팀만)' : r.wait ? `검색 한도, ${r.wait}초 후 새로고침` : '검색 실패, 인터넷 연결 확인'));
@@ -97,7 +138,7 @@ async function player(name, again) {
 
 async function list() {
   const all = await api('matches');
-  app.replaceChildren(h('.list', {}, h('header', {}, h('h1', {}, '배그 복기'), h('span.dim', {}, me.name), h('a.btn', { href: '#rp' }, '📈 점수 기준표'), h('a.btn', { href: 'https://github.com/tsusuu/bokgi/releases/latest', target: '_blank', rel: 'noreferrer' }, '💻 PC 앱'), h('button.btn', { onclick: async () => { await api('logout', { method: 'POST' }); gate(); } }, '로그아웃')),
+  app.replaceChildren(h('.list', {}, h('header', {}, h('h1', {}, '배그 복기'), h('span.dim', {}, me.name), h('a.btn', { href: '#rp' }, '📈 점수 기준표'), h('a.btn', { href: 'https://github.com/tsusuu/bokgi/releases/latest', target: '_blank', rel: 'noreferrer' }, '💻 PC 앱'), gear(), h('button.btn', { onclick: async () => { await api('logout', { method: 'POST' }); gate(); } }, '로그아웃')),
     all.length ? byDay(all) : h('p.dim', {}, '매치 없음')));
 }
 function game(g) {
@@ -157,13 +198,13 @@ async function rpPage() {
 class View {
   constructor(m, row, at, habits) {
     stop();
-    Object.assign(this, { m, habits, clans: {}, rows: new Map(), outs: new Set(), fell: new Map(), open: null, tiers: new Map(), t: at ?? 0, rate: 4, playing: false, tab: '타임라인', show: { name: true, trail: true, route: false, shot: true, dead: false }, tool: null, draw: [], pick: null, follow: false, fight: null, film: null, live: new AbortController() });
+    Object.assign(this, { m, habits, clans: {}, rows: new Map(), outs: new Set(), fell: new Map(), open: null, pics: {}, tiers: new Map(), rps: new Map(), t: at ?? 0, rate: 4, playing: false, tab: '타임라인', show: { name: true, trail: true, route: false, shot: true, nade: true, dead: false }, tool: null, draw: [], pick: null, follow: false, fight: null, film: null, live: new AbortController() });
     this.ours = row?.info?.team ?? m.teams[0].id; if (SAVED) this.tiers = new Map(SAVED.tiers);
     this.build(); this.setTeam(this.ours, at === undefined); this.loadClans();
     const on = { signal: this.live.signal };
-    this.watch = new ResizeObserver(() => { this.fit(); this.paint(); }); this.watch.observe(this.box); this.watch.observe(this.tl);
+    this.watch = new ResizeObserver(() => { this.fit(); this.paint(); }); this.watch.observe(this.box); this.watch.observe(this.tl); addEventListener('resize', () => { this.fit(); this.paint(); }, on);
     document.addEventListener('keydown', (e) => this.key(e), on);
-    stop = () => { this.live.abort(); this.watch.disconnect(); cancelAnimationFrame(this.raf); this.film?.close(); stop = () => {}; };
+    view = this; stop = () => { view = null; this.live.abort(); this.watch.disconnect(); cancelAnimationFrame(this.raf); this.film?.close(); stop = () => {}; };
     const tube = localStorage.getItem(`tube:${m.id}`); if (tube) this.openTube(tube);
     if (m.mapFile) { this.img = new Image(); this.img.onload = () => this.paint(); this.img.src = `maps/${m.mapFile}.webp`; }
   }
@@ -172,7 +213,7 @@ class View {
     const tool = (k, text) => h('button.btn', { 'data-tool': k, 'aria-pressed': false, onclick: () => this.setTool(k) }, text);
     this.cv = h('canvas', { 'aria-label': '매치 지도' }); this.tl = h('canvas', { role: 'slider', tabindex: 0, 'aria-label': '매치 시간' });
     this.box = h('.map', {}, this.cv);
-    this.tools = h('.tools', {}, toggle('name', '이름'), toggle('trail', '동선'), toggle('route', '전체 경로', () => this.wide()), toggle('shot', '사격'), toggle('dead', '사망'), (this.followBtn = h('button.btn', { 'aria-pressed': false, onclick: () => this.setFollow(!this.follow) }, '팀 고정')), tool('pen', '그리기'), (this.wipe = h('button.btn', { hidden: true, onclick: () => { this.draw = []; this.wipe.hidden = true; this.paint(); } }, '그림 지우기')), tool('rule', '거리'));
+    this.tools = h('.tools', {}, toggle('name', '이름'), toggle('trail', '동선'), toggle('route', '전체 경로', () => this.wide()), toggle('shot', '사격'), toggle('nade', '투척'), toggle('dead', '사망'), (this.followBtn = h('button.btn', { 'aria-pressed': false, onclick: () => this.setFollow(!this.follow) }, '팀 고정')), tool('pen', '그리기'), (this.wipe = h('button.btn', { hidden: true, onclick: () => { this.draw = []; this.wipe.hidden = true; this.paint(); } }, '그림 지우기')), tool('rule', '거리'), fullButton(), gear());
     this.card = h('.card', { hidden: true }); this.filmBox = h('.film', { hidden: true }); this.vs = h('.vs');
     this.teamsEl = h('.teams'); this.squad = h('.squad'); this.pane = h('.pane'); this.tabs = h('.tabs', { role: 'tablist' });
     const more = h('button.more-teams', { 'aria-expanded': false, onclick: () => { const on = this.left.classList.toggle('all'); more.setAttribute('aria-expanded', on); more.textContent = on ? '접기' : `${m.teams.length}팀 모두 보기`; } }, `${m.teams.length}팀 모두 보기`);
@@ -188,8 +229,8 @@ class View {
   async save(btn) {
     const { m } = this, d = new Date(m.at), n = (v) => String(v).padStart(2, '0'); btn.disabled = true;
     try {
-      const [pack, all, tickets] = await Promise.all([api(`match/${m.id}`), api('matches'), api('tickets', { method: 'POST', body: JSON.stringify(m.players.map((p) => p.a).filter((a) => a.startsWith('account.'))) })]); if (pack.failed) throw new Error('pack');
-      const text = JSON.stringify({ v: 1, id: m.id, api: { me: {}, [`match/${m.id}`]: pack, matches: all.filter((x) => x.id === m.id), [`habits/${m.id}`]: this.habits, clans: { names: this.clans } }, tiers: [...this.tiers], tickets: tickets.failed ? {} : tickets });
+      const [pack, all, level, tickets] = await Promise.all([api(`match/${m.id}`), api('matches'), this.level ?? api(`level/${m.id}`), api('tickets', { method: 'POST', body: JSON.stringify(m.players.map((p) => p.a).filter((a) => a.startsWith('account.'))) })]); if (pack.failed) throw new Error('pack');
+      const text = JSON.stringify({ v: 1, id: m.id, api: { me: {}, [`match/${m.id}`]: pack, matches: all.filter((x) => x.id === m.id), [`habits/${m.id}`]: this.habits, [`level/${m.id}`]: level, clans: { names: this.clans } }, tiers: [...this.tiers], tickets: tickets.failed ? {} : tickets });
       const file = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
       const a = h('a', { href: URL.createObjectURL(file), download: `배그 ${m.mapName} ${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())} ${n(d.getHours())}${n(d.getMinutes())}.bokgi` });
       a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
@@ -221,7 +262,9 @@ class View {
   }
   key(e) {
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (document.querySelector('dialog[open]')) return;
     const step = e.shiftKey ? 300 : 50;
+    if (e.key === 'f' && document.fullscreenEnabled) return full();
     if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); this.play(!this.playing); }
     else if (e.key === 'ArrowLeft') this.seek(this.t - step); else if (e.key === 'ArrowRight') this.seek(this.t + step);
     else if (e.key === 'n' || e.key === 'p') { const l = this.mom.flatMap((x) => [x, ...(x.log ?? [])]).sort((a, b) => a.t - b.t).filter((x) => (e.key === 'n' ? x.t > this.t + 31 : x.t < this.t - 1)), x = e.key === 'n' ? l[0] : l.at(-1); if (x) this.seek(x.t - 30); }
@@ -249,7 +292,10 @@ class View {
   }
   // ── 지도 ──
   fit() {
-    const d = devicePixelRatio || 1;
+    // 1920×1080에서 보던 배치를 창 크기에 맞춰 통째로 줄이고 설정의 배율을 곱한다. 패널이 서로 겹칠 만큼은 키우지 않는다. 앱에서는 보기 > 확대가 먹도록 창의 바깥 크기로 잰다
+    const [W, H] = DESK ? [outerWidth, outerHeight] : [innerWidth, innerHeight]; this.scale = innerWidth > 760 ? Math.min(innerWidth / 1000, innerHeight / 620, Math.max(0.68, Math.min(1, W / 1920, H / 1080)) * ui()) : 1;
+    this.cv.closest('.game-view').style.setProperty('--z', this.scale);
+    const d = this.dpr = (devicePixelRatio || 1) * this.scale;
     for (const c of [this.cv, this.tl]) { const w = Math.round(c.clientWidth * d), hh = Math.round(c.clientHeight * d); if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; } }
     this.cam ??= { x: this.m.size / 2, y: this.m.size / 2, z: 0.05 };
   }
@@ -279,7 +325,7 @@ class View {
     if (this.tool === 'pen') this.play(false);
     this.paint();
   }
-  at(e) { const r = this.cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top; return { px, py, x: (px - r.width / 2) / this.cam.z + this.cam.x, y: (py - r.height / 2) / this.cam.z + this.cam.y }; }
+  at(e) { const { clientWidth: w, clientHeight: hh } = this.cv, r = this.cv.getBoundingClientRect(), px = (e.clientX - r.left) * w / r.width, py = (e.clientY - r.top) * hh / r.height; return { px, py, x: (px - w / 2) / this.cam.z + this.cam.x, y: (py - hh / 2) / this.cam.z + this.cam.y }; }
   zoom(f, e) { const a = this.at(e), lo = Math.min(this.cv.clientWidth, this.cv.clientHeight) / this.m.size * 0.8; this.cam.z = Math.max(lo, Math.min(6, this.cam.z * f)); const b = this.at(e); this.cam.x += a.x - b.x; this.cam.y += a.y - b.y; this.paint(); }
   pointer() {
     const { cv, tl } = this, down = new Map(); let moved = 0, pinch = 0;
@@ -293,7 +339,7 @@ class View {
       const p = this.at(e);
       if (this.tool === 'pen') { const l = this.draw.at(-1), n = l.length; if (Math.hypot(l[n - 2] - p.x, l[n - 1] - p.y) * this.cam.z > 4) l.push(Math.round(p.x), Math.round(p.y)); }
       else if (this.tool === 'rule') this.rule[1] = p;
-      else { if (this.follow && moved > 6) this.setFollow(false); this.cam.x -= (e.clientX - was.clientX) / this.cam.z; this.cam.y -= (e.clientY - was.clientY) / this.cam.z; }
+      else { if (this.follow && moved > 6) this.setFollow(false); this.cam.x -= (e.clientX - was.clientX) / this.cam.z / this.scale; this.cam.y -= (e.clientY - was.clientY) / this.cam.z / this.scale; }
       this.paint();
     });
     const up = (e) => { if (!down.delete(e.pointerId)) return; if (this.tool === 'pen') { if (this.draw.at(-1)?.length < 4) this.draw.pop(); this.wipe.hidden = !this.draw.length; } else if (!this.tool && moved < 6) this.choose(this.at(e)); this.paint(); };
@@ -308,7 +354,7 @@ class View {
     this.pick = best; this.drawSquad(); this.drawCard();
   }
   drawMap() {
-    const { m, t, cv } = this, g = cv.getContext('2d'), d = devicePixelRatio || 1, w = cv.width / d, hh = cv.height / d;
+    const { m, t, cv } = this, g = cv.getContext('2d'), d = this.dpr, w = cv.width / d, hh = cv.height / d;
     if (this.follow) { const l = this.mates.filter((i) => m.alive(i, t)), c = l.length && m.center(l, t); if (c) this.look(c.x, c.y, this.cam.z); }
     const { cam } = this, z = cam.z, X = (x) => (x - cam.x) * z + w / 2, Y = (y) => (y - cam.y) * z + hh / 2, ring = (c, r) => { g.beginPath(); g.arc(X(c.x), Y(c.y), Math.max(0, r) * z, 0, 7); };
     g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = '#0f1a1d'; g.fillRect(0, 0, w, hh);
@@ -354,7 +400,16 @@ class View {
       const span = Math.max(8, this.playing ? this.rate * 3 : 10);
       for (let k = upto(m.shots, t, (s) => s[0]); k >= 0 && m.shots[k][0] > t - span; k--) { const p = m.pos(m.shots[k][1], m.shots[k][0]); if (!p) continue; g.beginPath(); g.arc(X(p.x), Y(p.y), 13, 0, 7); g.strokeStyle = 'rgb(255 255 255 / .55)'; g.lineWidth = 1.5; g.stroke(); }
       for (let k = upto(m.dmg, t, (s) => s[0]); k >= 0 && m.dmg[k][0] > t - span; k--) { const [at, a, v] = m.dmg[k]; if (!m.foe(a, v)) continue; const p = m.pos(a, at), q = m.pos(v, at); g.beginPath(); g.moveTo(X(p.x), Y(p.y)); g.lineTo(X(q.x), Y(q.y)); g.strokeStyle = this.color(a); g.lineWidth = this.mates.includes(a) || this.mates.includes(v) ? 2.5 : 1.5; g.stroke(); }
-      for (let k = upto(m.throws, t, (s) => s[0]); k >= 0 && m.throws[k][0] > t - 40; k--) { const p = m.pos(m.throws[k][1], m.throws[k][0]); if (p && z > 0.25) after.push(() => { const x = X(p.x), y = Y(p.y) + 26, b = [x - 34, x + 34, y - 11, y + 3]; if (free(b)) { boxes.push(b); text(m.names[m.throws[k][2]], x, y, '#fff', 11); } }); }
+    }
+    if (this.show.nade) for (let k = upto(m.throws, t, (s) => s[0]); k >= 0 && m.throws[k][0] > t - SMOKE; k--) {
+      const [at, who, item, bt, bx, by, end] = m.throws[k], id = m.strings[item], p = m.pos(who, at), span = Math.max(20, this.playing ? this.rate * 5 : 20), smoke = /Smoke/.test(id);
+      if (!p || (z <= 0.25 && !this.mates.includes(who)) || t > (bt ? end + span : at + (smoke ? SMOKE : 40))) continue;
+      const x = X(p.x), y = Y(p.y), u = X(bx), v = Y(by), color = /Molotov/.test(id) ? '#ff9a3c' : /Bluezone/.test(id) ? C.blue : '#ff5340';
+      if (bt) { // 던진 곳 → 터진 곳(다친 사람 자리로 어림)
+        const far = Math.min(1, (t - at) / Math.max(1, bt - at)); g.beginPath(); g.moveTo(x, y); g.lineTo(x + (u - x) * far, y + (v - y) * far); g.setLineDash([6, 5]); g.strokeStyle = color; g.lineWidth = 2; g.stroke(); g.setLineDash([]);
+        if (t >= bt) { g.beginPath(); g.arc(u, v, Math.max(12, /Molotov/.test(id) ? 0 : 10 * z), 0, 7); g.fillStyle = `${color}40`; g.fill(); g.stroke(); }
+        after.push(() => this.badge(g, id, x + (u - x) * far, y + (v - y) * far));
+      } else after.push(() => this.badge(g, id, x + 16, y + 18, smoke ? 1 - (t - at) / SMOKE : null));
     }
     const order = m.players.map((_, i) => i).sort((a, b) => this.mates.includes(a) - this.mates.includes(b));
     for (const i of order) {
@@ -379,7 +434,7 @@ class View {
   }
   // ── 시간 막대: 위는 준 피해, 아래는 받은 피해 ──
   drawTime() {
-    const { m, tl } = this, g = tl.getContext('2d'), d = devicePixelRatio || 1, w = tl.width / d, hh = tl.height / d, X = (t) => t / m.end * w, mid = 20 + (hh - 34) / 2, half = (hh - 34) / 2;
+    const { m, tl } = this, g = tl.getContext('2d'), d = this.dpr, w = tl.width / d, hh = tl.height / d, X = (t) => t / m.end * w, mid = 20 + (hh - 34) / 2, half = (hh - 34) / 2;
     if (this.wave?.team !== this.team) {
       const n = 240, up = new Float32Array(n), dn = new Float32Array(n);
       for (const f of this.fights) for (const e of f.ev) if (e.k === 'hit') (this.mates.includes(e.a) ? up : dn)[Math.min(n - 1, Math.floor(e.t / m.end * n))] += e.n;
@@ -428,7 +483,7 @@ class View {
     if (moved) rows.forEach((x, n) => {
       const el = this.rows.get(x.id); for (const a of el.getAnimations()) a.cancel();
       const d = was[n] - el.getBoundingClientRect().top;
-      if (d) el.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 500, easing: 'cubic-bezier(.2, .7, .2, 1)' });
+      if (d) el.animate([{ transform: `translateY(${d / this.scale}px)` }, { transform: 'none' }], { duration: 500, easing: 'cubic-bezier(.2, .7, .2, 1)' });
     });
   }
   // 교전 중이면 보고 있는 팀과 상대 팀(많이 싸운 두 팀까지)의 체력과 그때까지 준 딜
@@ -445,13 +500,20 @@ class View {
       return h(`button${alive ? '' : '.dead'}${down ? '.down' : ''}${hp < 40 ? '.low' : ''}`, { 'aria-label': `${m.name(i)} ${alive && !down ? `체력 ${hp}, 도핑 ${boost}` : state}`, 'aria-pressed': this.pick === i, disabled: !alive, onclick: () => { this.pick = this.pick === i ? null : i; this.drawSquad(); this.drawCard(); this.paint(); } }, h('span', {}, m.name(i)), h('.boost', {}, h('i', { style: `width:${boost}%` })), h('.hp', {}, h('i', { style: `width:${down ? 100 : hp}%` })), h('b', {}, state));
     }));
   }
+  // 지도 위 투척물 그림. left: 남은 시간(0~1)
+  badge(g, id, x, y, left = null) {
+    const pic = this.pics[id] ??= Object.assign(new Image(), { onload: () => this.paint(), src: `icons/${id}.webp` });
+    g.beginPath(); g.arc(x, y, 11, 0, 7); g.fillStyle = '#c3ceca'; g.fill(); g.strokeStyle = '#14201f'; g.lineWidth = 1.5; g.stroke();
+    if (pic.naturalWidth) g.drawImage(pic, x - 9, y - 9, 18, 18);
+    if (left !== null) { g.beginPath(); g.arc(x, y, 13, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke(); }
+  }
   drawCard() {
     const { m, t, pick: i } = this;
     this.card.hidden = i === null || !m.alive(i, t);
     if (this.card.hidden) return;
     const p = m.pos(i, t), l = loadout(m, i, t), near = m.mate(i, t);
-    redraw(this.card, [h('h3', {}, h('span', { style: `color:${this.color(i)}` }, m.name(i)), h('span', {}, m.down(i, t) ? '기절' : `HP ${p.hp}`)), h('p', {}, l.guns.map((g) => h('div', {}, h('b', {}, g.name), ' ', h('span.dim.more', {}, g.parts.join(', ')))), !l.guns.length && h('span.dim', {}, '무기 없음')),
-      h('p.more', {}, l.gear.join(', ')), h('p.dim.more', {}, l.bag.map(([k, n]) => `${k} ${n}`).join(', ')), h('p', {}, near === null ? '솔로' : `팀원 ${m1(near)}`), this.pick !== null && !this.mates.includes(i) && h('p', {}, h('button.btn', { onclick: () => this.setTeam(m.team[i]) }, '팀 전환'))].filter(Boolean));
+    redraw(this.card, [h('h3', {}, h('span', { style: `color:${this.color(i)}` }, m.name(i)), h('span', {}, m.down(i, t) ? '기절' : `HP ${p.hp}`)), l.guns.map((g) => h('.gun', {}, h('b', {}, g.name), icon(g), g.parts.length > 0 && h('.parts.more', {}, g.parts.map((x) => h('span', { title: x.name, 'aria-label': x.name }, icon(x)))))), !l.guns.length && h('p.dim', {}, '무기 없음'),
+      [['방어구', l.gear, (x) => x.id.match(/_Lv(\d)/)?.[1]], ['의료', l.heal, (x) => x.n], ['투척', l.nade, (x) => x.n]].map(([k, list, n]) => list.length > 0 && h('.kit.more', {}, h('b', {}, k), list.map((x) => h('span', { title: x.name, 'aria-label': `${x.name} ${n(x) ?? ''}` }, icon(x), n(x))))), h('p', {}, near === null ? '솔로' : `팀원 ${m1(near)}`), this.pick !== null && !this.mates.includes(i) && h('p', {}, h('button.btn', { onclick: () => this.setTeam(m.team[i]) }, '팀 전환'))].flat().filter(Boolean));
   }
   // ── 오른쪽 ──
   side() {
@@ -482,10 +544,30 @@ class View {
     return [h('h3', {}, `양각 (최근 ${f.games}판)`), h('dl.facts', {}, [['양각 비율', `${pct(f.fights, f.n)} (${f.fights}/${f.n})`], ...(f.third + f.same ? [['교전 시작 후', sec(f.after)], ['거리', m1(f.dist)], ['어나더 / 같은 팀', `${f.third} / ${f.same}`]] : [])].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
       f.by.length > 0 && h('p.dim', {}, f.by.map(([a, n]) => [this.m.players.find((p) => p.a === a)?.n, n]).filter(([x]) => x).map(([x, n]) => `${x} ${n}번`).join(', '))];
   }
+  canAsk(i) { return !SAVED || !!(DESK.tier && SAVED.tickets?.[this.m.players[i].a]); }
+  // 동 티어 비교(경쟁전만). 등록한 친구는 그 판을 시작할 때 점수로, 다른 사람은 티어를 조회한 뒤에
+  versus() {
+    const { m } = this; if (m.type !== 'competitive') return null;
+    if (!this.level) { this.level = {}; api(`level/${m.id}`).then((r) => { this.level = r; if (!this.live.signal.aborted && this.tab === '선수') this.side(); }).catch(() => {}); }
+    if (!this.level.base?.length) return null;
+    const mine = (i) => this.level.mine?.[m.players[i].a], i = this.mates.includes(this.vsWho) ? this.vsWho : this.mates.find((x) => m.players[x].a === FIND?.who()?.id) ?? this.mates.find(mine) ?? this.mates[0], p = m.players[i], own = mine(i), rp = own?.s ?? this.rps.get(i);
+    const head = [h('h3', {}, '동 티어 비교'), h('.chips', {}, this.mates.map((x) => h('button.btn', { 'aria-pressed': x === i ? 'true' : 'false', onclick: () => { this.vsWho = x; this.side(); } }, m.name(x))))];
+    if (rp === undefined) return this.canAsk(i) ? [head, h('button.btn', { onclick: async (e) => {
+      const b = e.currentTarget; b.disabled = true; b.textContent = '조회 중';
+      const r = await api(`tier/${p.a}`).catch(() => ({ failed: true }));
+      if (r.rounds) this.rps.set(i, r.rp); else toast(r.busy ? '조회 한도, 1분 후 다시' : r.failed ? '조회 실패' : '이번 시즌 경쟁전 기록 없음');
+      if (this.tab === '선수') this.side();
+    } }, '티어 조회')] : null;
+    const [tier, floor] = floorOf(rp), base = this.level.base.find((x) => x.mode === m.mode && x.floor === floor);
+    if (!base) return [head, h('p.dim', {}, `${tier} 기록 없음`)];
+    const show = (k, v) => (k === '생존' ? clock(v * 10) : k === '최장 킬' ? m1(v) : k === '딜량' ? Math.round(v) : Number.isInteger(v) ? v : v.toFixed(1));
+    return [head, h('table.versus', {}, h('tr', {}, ['', '이번 판', ...(own ? [`최근 ${own.n}판`] : []), `${tier} ${base.n}판`].map((x) => h('th', {}, x))), METRICS.map(([k, f, low], n) => h('tr', {}, h('td', {}, k), [f(p), ...(own ? [own.avg[n]] : [])].map((v, c, l) => h('td', { class: c === l.length - 1 && ['foe', null, 'good'][versus(v, base.avg[n], low) + 1] }, show(k, v))), h('td', {}, show(k, base.avg[n]))))),
+      base.n < 20 && h('p.dim', {}, '비교할 기록 적음')];
+  }
   // 우리를 잡은 사람. 티어는 누를 때 봇이 배그에 물어본다(1분에 몇 번까지만 된다)
   foes() {
     const { m } = this, l = killers(m, this.team); if (!l.length) return null;
-    const tier = (i) => { const s = this.tiers.get(i); return s ?? (SAVED && !(DESK.tier && SAVED.tickets?.[m.players[i].a]) ? '' : h('button.btn', { 'aria-label': `${m.name(i)} 시즌 티어 조회`, onclick: async (e) => {
+    const tier = (i) => { const s = this.tiers.get(i); return s ?? (!this.canAsk(i) ? '' : h('button.btn', { 'aria-label': `${m.name(i)} 시즌 티어 조회`, onclick: async (e) => {
       const b = e.currentTarget; b.disabled = true; b.textContent = '조회 중';
       const r = await api(`tier/${m.players[i].a}`).catch(() => ({ failed: true }));
       if (r.failed || r.busy) { b.disabled = false; b.textContent = '티어 조회'; return toast(r.busy ? '조회 한도, 1분 후 다시' : '조회 실패'); }
@@ -556,7 +638,7 @@ class View {
   people() {
     const { m } = this; this.stats ??= this.mates.map((i) => person(m, i));
     const s = this.stats, rows = [['딜량', (x) => x.dealt], ['피격', (x) => x.taken], ['킬', (x) => m.players[x.i].k], ['헤드샷 킬', (x) => m.players[x.i].hs], ['최장 킬', (x) => (m.players[x.i].lk === undefined ? '-' : m1(m.players[x.i].lk))], ['기절시킴', (x) => m.players[x.i].kn], ['기절당함', (x) => x.downs], ['명중률', (x) => pct(x.hits, x.shots)], ['헤드샷', (x) => pct(x.head, x.hits)], ['투척 딜', (x) => x.utilDmg], ['투척 사용', (x) => Object.values(x.thrown).reduce((a, b) => a + b, 0)], ['팀 간격', (x) => (x.mate === null ? '-' : m1(x.mate))], ['100m+ 이탈', (x) => pct(x.apart, 1)], ['자기장 밖', (x) => sec(x.blue)], ['힐 / 부스트', (x) => `${x.heals} / ${x.boosts}`], ['도보', (x) => km(m.players[x.i].ft)], ['차량', (x) => km(m.players[x.i].rd)], ['주운 무기', (x) => m.players[x.i].wp ?? '-']], left = this.habit(), shot = ammo(m, this.mates);
-    return [h('.scroll', {}, h('table', {}, h('tr', {}, h('th'), s.map((x) => h('th', {}, m.name(x.i)))), rows.map(([k, f]) => h('tr', {}, h('td', {}, k), s.map((x) => h('td', {}, f(x))))))), this.foes(),
+    return [this.versus(), h('.scroll', {}, h('table.even', {}, h('tr', {}, h('th'), s.map((x) => h('th', {}, m.name(x.i)))), rows.map(([k, f]) => h('tr', {}, h('td', {}, k), s.map((x) => h('td', {}, f(x))))))), this.foes(),
       shot.length > 0 && [h('h3', {}, '탄종'), this.table(['탄', ...this.mates.map((i) => m.name(i)), '합계'], shot.map((c) => [c.name, ...this.mates.map((i) => c.who[i] ?? '-'), c.n]))],
       left?.left.length > 0 && [h('h3', {}, `미사용 소모품 (최근 ${left.games}판, 판당 평균)`), this.table(['물건', '남김', '씀', '남긴 판'], left.left.map((x) => [h(`span${x.bad ? '.foe' : ''}`, {}, x.name), x.left, x.used, `${x.n}/${left.games}`]))],
       s.filter((x) => x.hits).map((x) => { const top = Math.max(1, ...x.ranges.map((r) => r.dmg)); return [h('h3', {}, m.name(x.i)), h('table', {}, h('tr', {}, ['무기', '발사', '명중', '딜량', '기절'].map((k) => h('th', {}, k))), x.guns.filter((g) => g.shots || g.hits).map((g) => h('tr', {}, [g.name, g.shots, g.hits, Math.round(g.dmg), g.knocks].map((v) => h('td', {}, v))))), h('table', {}, x.ranges.map((r) => h('tr', {}, h('td', {}, r.label), h('td', { style: 'width:60%' }, h('.bar', {}, h('i', { style: `width:${r.dmg / top * 100}%` }))), h('td', {}, r.dmg))))]; })];

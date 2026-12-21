@@ -21,6 +21,7 @@ export async function search(name, again) {
 }
 export const names = () => JSON.parse(localStorage.found ?? '[]'), who = () => JSON.parse(localStorage.who ?? 'null');
 export const tier = async (account) => { const r = await post(`/app/tier/${account}`); return r.wait ? { busy: true } : r; };
+export const level = () => post('/app/level');
 export const clans = (body) => post('/app/clans', JSON.parse(body));
 
 const raw = new Map();

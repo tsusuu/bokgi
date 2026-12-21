@@ -3,7 +3,7 @@
 import { WEAPONS, USE } from './names.js';
 
 // 묶음 형식이 바뀌면 올린다. 배그에 기록이 남아 있는 판은 웹이 새 형식으로 다시 읽는다(index.js의 Store)
-export const PACK = 2;
+export const PACK = 3;
 const ATTACH = [[/Upper_(DotSight|Holosight)/, '도트·홀로'], [/Upper_Aimpoint/, '2배율'], [/Upper_Scope3x/, '3배율'], [/Upper_ACOG/, '4배율'], [/Upper_DualOptic/, '4배율 겸용'], [/Upper_Scope6x/, '6배율'], [/Upper_CQBSS/, '8배율'], [/Upper_PM2/, '15배율'], [/Upper_Thermal/, '열화상'],
   [/Muzzle_Suppressor/, '소음기'], [/Muzzle_Compensator/, '보정기'], [/Muzzle_FlashHider/, '소염기'], [/Muzzle_Choke/, '초크'], [/Muzzle_AR_MuzzleBrake/, '머즐 브레이크'], [/Lower_TiltedGrip/, '틸티드 그립'], [/Stock_UZI/, '개머리판'], [/Muzzle_Duckbill/, '덕빌'], [/Lower_Foregrip/, '수직 손잡이'], [/Lower_AngledForeGrip/, '앵글 손잡이'], [/Lower_HalfGrip/, '하프 그립'], [/Lower_ThumbGrip/, '엄지 그립'], [/Lower_LightweightForeGrip/, '라이트 그립'], [/Lower_LaserPointer/, '레이저'],
   [/Magazine_ExtendedQuickDraw/, '대용량 퀵드로우'], [/Magazine_Extended/, '대용량 탄창'], [/Magazine_QuickDraw/, '퀵드로우'], [/CheekPad/, '칙패드'], [/Stock_AR_Composite/, '전술 개머리판'], [/Stock_AR_Heavy/, '헤비 개머리판'], [/BulletLoops/, '탄띠']];
@@ -12,6 +12,7 @@ const CARS = [[/Dacia/, '다시아'], [/UAZ/, 'UAZ'], [/Buggy/, '버기'], [/Mir
 export function label(id) {
   if (USE[id]) return USE[id];
   if (AMMO.test(id)) return '탄약';
+  if (/^Item_Back_BlueBlocker/.test(id)) return '블루존 차단 배낭';
   const lv = id.match(/^Item_(Head|Armor|Back)_.*_Lv(\d)/);
   if (lv) return `${lv[2]}레벨 ${{ Head: '헬멧', Armor: '조끼', Back: '가방' }[lv[1]]}`;
   const w = id.match(/^(?:Item_Weapon_|Weap)(.+?)_C/)?.[1];
@@ -38,6 +39,16 @@ export function packer(match) {
   const who = (c) => no.get(c?.accountId) ?? -1; // -1: 자기장 등 사람이 아님
   const out = { zones: [], phases: [], shots: [], dmg: [], knocks: [], kills: [], revives: [], throws: [], uses: [], items: [], wears: [], rides: [], drops: [], armor: [], cars: [] };
   let start = null;
+  // 던진 것이 터진 자리는 기록에 없다. 그걸로 다친 사람·차의 자리(피해가 클수록 가까움)로 어림잡아 throws 줄 끝에 [터진 때, x, y, 끝난 때]를 붙인다
+  const thrown = new Map(), zoned = new Map(), spots = new Map();
+  const burst = (t, e) => {
+    const zone = e.damageTypeCategory === 'Damage_BlueZoneGrenade', who = e.attacker?.accountId, last = zone && zoned.get(who), row = zone ? last && t - last[0] <= 200 && last : thrown.get(who + e.attackId), at = (e.victim ?? e.vehicle)?.location;
+    if (!row || !at) return;
+    if (!spots.has(row)) spots.set(row, { t, end: t, n: 0, x: 0, y: 0 });
+    const s = spots.get(row), w = (e.damage ?? 0) + 1;
+    if (t - s.t <= 1) { s.n += w; s.x += at.x * w; s.y += at.y * w; }
+    if (zone || /FireEffectController/.test(e.damageCauserName)) s.end = t;
+  };
   // 사건에 딸린 자리까지 모아 1초 안팎 간격의 이동 기록을 만든다. 0.5초 안에 거의 안 움직였으면 뺀다
   const seen = (t, c, force) => {
     const i = who(c);
@@ -74,8 +85,9 @@ export function packer(match) {
     if (type === 'LogCarePackageLand') { const l = e.itemPackage.location; out.drops.push([t, Math.round(l.x / 100), Math.round(l.y / 100), ...e.itemPackage.items.map((i) => str(i.itemId))]); return; }
     const c = seen(t, e.character), v = seen(t, e.victim, true), k = seen(t, e.attacker ?? e.finisher ?? e.killer ?? e.reviver, type !== 'LogPlayerAttack');
     if (type === 'LogPlayerAttack') { if (e.attackType === 'Weapon' && ['Main', 'Handgun'].includes(e.weapon.subCategory)) out.shots.push([t, k, str(e.weapon.itemId)]); }
-    else if (type === 'LogPlayerUseThrowable') { if (!SKIP.test(e.weapon.itemId)) out.throws.push([t, k, str(e.weapon.itemId)]); }
-    else if (type === 'LogPlayerTakeDamage') { if (e.damage > 0) out.dmg.push([t, k, v, Math.round(e.damage * 10), str(e.damageTypeCategory), str(e.damageCauserName), str(e.damageReason)]); }
+    else if (type === 'LogPlayerUseThrowable') { const w = e.weapon.itemId; if (!SKIP.test(w)) { const row = [t, k, str(w)]; out.throws.push(row); thrown.set(e.attacker.accountId + e.attackId, row); if (/Bluezone/.test(w)) zoned.set(e.attacker.accountId, row); } }
+    else if (type === 'LogVehicleDamage') burst(t, e);
+    else if (type === 'LogPlayerTakeDamage') { burst(t, e); if (e.damage > 0) out.dmg.push([t, k, v, Math.round(e.damage * 10), str(e.damageTypeCategory), str(e.damageCauserName), str(e.damageReason)]); }
     else if (type === 'LogPlayerMakeGroggy') out.knocks.push([t, k, v, str(e.damageTypeCategory), str(e.damageCauserName), str(e.damageReason), Math.round(e.distance / 100), e.dBNOId]);
     else if (type === 'LogPlayerKillV2') { const d = e.finishDamageInfo ?? e.killerDamageInfo ?? {}; out.kills.push([t, who(e.finisher ?? e.killer), who(e.killer), v, str(d.damageTypeCategory), str(d.damageCauserName), str(d.damageReason), Math.round((d.distance ?? 0) / 100), e.isSuicide ? 1 : 0, ...(e.assists_AccountId ?? []).map((id) => no.get(id)).filter((i) => i !== undefined)]); }
     else if (type === 'LogPlayerRevive') out.revives.push([t, k, v]);
@@ -90,8 +102,8 @@ export function packer(match) {
   };
   // 앞 값과의 차이로 적어 크기를 줄인다(review.js의 unpack이 되돌린다)
   const flat = (rows, n) => rows.flatMap((r, i) => r.map((v, k) => (k < n && i ? v - rows[i - 1][k] : v)));
-  const finish = () => ({ v: PACK, id: match.data.id, map: a.mapName, at: start ?? Date.parse(a.createdAt), mode: a.gameMode, type: a.isCustomMatch ? 'custom' : a.matchType, dur: a.duration, players, tracks: tracks.map((x) => flat(x, 4)),
-    ...Object.fromEntries(Object.entries(out).map(([k, rows]) => [k, rows.map((r, i) => [i ? r[0] - rows[i - 1][0] : r[0], ...r.slice(1)])])), strings, names: strings.map((x) => (x ? label(x) : '')) });
+  const finish = () => { for (const [row, s] of spots) row.splice(3, 4, s.t, Math.round(s.x / s.n / 100), Math.round(s.y / s.n / 100), s.end); return { v: PACK, id: match.data.id, map: a.mapName, at: start ?? Date.parse(a.createdAt), mode: a.gameMode, type: a.isCustomMatch ? 'custom' : a.matchType, dur: a.duration, players, tracks: tracks.map((x) => flat(x, 4)),
+    ...Object.fromEntries(Object.entries(out).map(([k, rows]) => [k, rows.map((r, i) => [i ? r[0] - rows[i - 1][0] : r[0], ...r.slice(1)])])), strings, names: strings.map((x) => (x ? label(x) : '')) }; };
   return { take, finish };
 }
 
