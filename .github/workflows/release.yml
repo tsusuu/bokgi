@@ -10,8 +10,8 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm, cache-dependency-path: desktop/package-lock.json }
       - run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
       - run: npm ci
@@ -26,8 +26,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: gh release download "$GITHUB_REF_NAME" --pattern '*.exe' --dir dist
       - name: 설치하고 바로가기·파일 연결 확인
@@ -52,3 +52,26 @@ jobs:
     steps:
       - working-directory: .
         run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+  # 바로 앞 버전을 깐 윈도우 앱이 스스로 새 버전으로 바뀌는지
+  update:
+    needs: publish
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults: { run: { shell: pwsh, working-directory: . } }
+    steps:
+      - run: |
+          $new = $env:GITHUB_REF_NAME.Substring(1)
+          $old = gh release list --exclude-drafts --json tagName -q '.[].tagName' | Where-Object { $_ -ne $env:GITHUB_REF_NAME } | Select-Object -First 1
+          if (-not $old) { 'no previous version'; exit 0 }
+          gh release download $old --pattern '*.exe' --dir dist
+          Start-Process (Get-Item dist/*.exe) -ArgumentList '/S' -Wait
+          $exe = (Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter bokgi.exe | Select-Object -First 1).FullName
+          $env:CI = ''
+          Start-Process $exe
+          $end = (Get-Date).AddMinutes(4)
+          while (-not (Get-ChildItem "$env:LOCALAPPDATA/*-updater/pending/*.exe" -ErrorAction Ignore | Where-Object Name -notlike 'temp-*')) { if ((Get-Date) -gt $end) { throw 'not downloaded' }; Start-Sleep 2 }
+          Start-Sleep 5
+          # 알림 창과 앱 창을 닫으면 끝나면서 새 버전을 깐다
+          while (Get-Process bokgi -ErrorAction Ignore) { if ((Get-Date) -gt $end) { throw 'not closed' }; Get-Process bokgi -ErrorAction Ignore | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 1 }
+          while ((Get-Item $exe -ErrorAction Ignore).VersionInfo.ProductVersion -notlike "$new*") { if ((Get-Date) -gt $end) { throw "still $((Get-Item $exe).VersionInfo.ProductVersion)" }; Start-Sleep 2 }
+          "$old -> $new"
