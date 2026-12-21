@@ -123,6 +123,7 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
 /* 점수 기준표 */
 .rp header h1 { flex: 1; } .rp header select { background: var(--raise); border: 0; border-radius: 6px; padding: 7px 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chips .full { align-self: center; margin-left: 6px; font-size: .9em; }
 .rp ul.cuts li { padding: 3px 0; } .chips .btn[aria-pressed=true] small { color: inherit; opacity: .7; }
 .rpgrid { border-collapse: collapse; width: 100%; max-width: 720px; }
 .rpgrid th, .rpgrid td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -143,3 +144,4 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
 body.drop::after { content: '놓아서 열기'; position: fixed; inset: 10px; z-index: 99; display: grid; place-items: center; border: 3px dashed var(--ours); background: rgb(9 13 20 / .6); font-size: 24px; font-weight: 700; pointer-events: none; }
 .doc p, .doc li { margin: 6px 0; line-height: 1.7; } .doc ul { list-style: disc; padding-left: 1.3em; } .doc h2 { color: var(--ink); font-size: 16px; font-weight: 600; } .doc table { min-width: 560px; } .doc th, .doc td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; } .doc a, .settings a:not(.btn) { color: var(--ours); }
 .newer { position: fixed; z-index: 90; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--ours); border-radius: 8px; background: rgb(9 13 20 / .95); font-weight: 600; }
+.settings select { min-height: 36px; padding: 0 10px; background: var(--raise); color: inherit; border: 1px solid var(--line); border-radius: 6px; } .settings .chips { margin: 6px 0 14px; }
