@@ -50,7 +50,7 @@ const DESK = globalThis.desktop, SAVED = await DESK?.saved(), FIND = DESK?.onlin
 async function api(path, opt) {
   if (SAVED && path.startsWith('tier/')) return DESK.tier(path.slice(5));
   if (SAVED) return structuredClone(SAVED.api[path] ?? { failed: 404 });
-  if (FIND) return path.startsWith('tier/') ? FIND.tier(path.slice(5)) : path === 'clans' ? FIND.clans(opt.body) : path.startsWith('level/') ? FIND.level() : { failed: 404 };
+  if (FIND) return path.startsWith('tier/') ? FIND.tier(path.slice(5)) : path === 'clans' ? FIND.clans(opt.body) : path === 'rp' ? FIND.rp() : path.startsWith('level/') ? FIND.level() : { failed: 404 };
   const r = await fetch(`/api/${path}`, opt && { ...opt, headers: { 'Content-Type': 'application/json' } }), data = await r.json().catch(() => ({}));
   if (r.status === 401) { gate(); throw new Error('login'); }
   return Object.assign(data, r.ok ? {} : { failed: r.status });
@@ -135,7 +135,7 @@ function finder() {
 }
 // 찾은 사람의 최근 14일 판
 async function player(name, again) {
-  const here = location.hash, draw = (...kids) => { if (location.hash === here) app.replaceChildren(h('.list', {}, h('header', {}, h('a.btn', { href: '#' }, '← 검색'), h('h1', {}, name), h('button.btn', { onclick: () => player(name, true) }, '새로고침'), gear()), kids)); };
+  const here = location.hash, draw = (...kids) => { if (location.hash === here) app.replaceChildren(h('.list', {}, h('header', {}, h('a.btn', { href: '#' }, '← 검색'), h('h1', {}, name), h('a.btn', { href: '#rp' }, '📈 점수 기준표'), h('button.btn', { onclick: () => player(name, true) }, '새로고침'), gear()), kids)); };
   draw(h('p.dim', {}, '불러오는 중'));
   const r = await FIND.search(name, again);
   if (!r.id) return draw(h('p', {}, r.none ? '없는 닉네임 (대소문자 구분, 스팀만)' : r.wait ? `검색 한도, ${r.wait}초 후 새로고침` : '검색 실패, 인터넷 연결 확인'));
@@ -182,12 +182,12 @@ async function rpPage() {
     const chip = (label, n, on, go) => h('button.btn', { 'aria-pressed': on ? 'true' : 'false', onclick: () => { at = go; draw(); } }, label, h('small.dim', {}, ` ${n}`));
     const g = grid(here);
     app.replaceChildren(h('.list.rp', {},
-      h('header', {}, h('a.btn', { href: '#' }, '← 매치 목록'), h('h1', {}, '점수 기준표'),
+      h('header', {}, h('a.btn', { href: listHref() }, '← 매치 목록'), h('h1', {}, '점수 기준표'),
         modes.length > 1 && h('select', { 'aria-label': '모드', onchange: (e) => { mode = e.target.value; at = start(all.filter((r) => r.mode === mode), mine && mine.s + mine.delta); draw(); } }, modes.map((m) => h('option', { value: m, selected: m === mode }, MODES[m] ?? m)))),
       !rows.length ? h('p.dim', {}, '이번 시즌 기록 없음') : [
         h('.chips', {}, chip('전체', rows.length, !at.tier, {}), tiers.map(([t, n]) => chip(t, n, at.tier === t && at.band == null, { tier: t }))),
         subs.length > 1 && h('.chips', {}, subs.map((b) => chip(b.sub, b.rows.length, at.band === b.band, { tier: b.tier, band: b.band }))),
-        h('p.dim', {}, `${at.band != null ? tierOf(at.band).sub : at.tier ?? '전체 티어'} · ${here.length}판 (우리 팀 ${here.length - foe} · 상대 ${foe})`, here.length < 5 ? ' · 기록 적음' : ''),
+        h('p.dim', {}, `${at.band != null ? tierOf(at.band).sub : at.tier ?? '전체 티어'} · ${here.length}판${FIND ? '' : ` (우리 팀 ${here.length - foe} · 상대 ${foe})`}`, here.length < 5 ? ' · 기록 적음' : ''),
         h('h2', {}, '킬마다 오르는 등수'),
         h('ul.cuts', {}, cuts(here).filter((c) => c.n).map((c) => h('li', {}, h('b', {}, c.name), ' ',
           c.all === 'up' ? `${c.rank}등이어도 오름 (${c.n}판 모두)` : c.all === 'down' ? `${c.rank}등이어도 안 오름 (${c.n}판 모두)` : `${c.rank}등까지 오름 (${c.n}판 중 ${c.hit}판이 맞음)`))),
@@ -201,7 +201,7 @@ async function rpPage() {
             return h('tr', { 'aria-current': at.band === b.band ? 'true' : null }, h('th', { scope: 'row' }, h('button', { onclick: () => { at = { tier: b.tier, band: b.band }; draw(); } }, b.sub)), h('td', {}, b.rows.length),
               byRank(b.rows).map((x) => h('td', { class: tone(x.avg) }, signed(x.avg))), h('td', {}, whole));
           }))),
-        h('p.dim.note', {}, '판을 시작할 때 점수 기준 · 우리 팀과 같은 판 상대(그다음 경쟁전 한 판)의 실제 등락 · 칸의 숫자는 평균, 작은 글씨는 판 수'),
+        h('p.dim.note', {}, `판을 시작할 때 점수 기준 · ${FIND ? '실제 경쟁전 한 판의' : '우리 팀과 같은 판 상대(그다음 경쟁전 한 판)의 실제'} 등락 · 칸의 숫자는 평균, 작은 글씨는 판 수`),
       ]));
   };
   draw();
@@ -697,6 +697,7 @@ class View {
 async function route() {
   stop();
   const [id, at] = SAVED ? [SAVED.id] : location.hash.slice(1).split('@');
+  if (FIND && id === 'rp') return rpPage().catch((e) => { console.error(e); app.replaceChildren(h('.gate', {}, h('h1', {}, '불러오기 실패'), h('a.btn', { href: listHref() }, '매치 목록'))); });
   if (FIND) return id === 'p' || !id ? finder() : id.startsWith('p/') ? player(decodeURIComponent(id.slice(2))) : open(id, at === undefined ? undefined : Number(at) * 10);
   if (DESK && !SAVED) return app.replaceChildren(h('.gate', {}, h('h1', {}, '배그 복기'), h('button.btn.main', { onclick: () => DESK.open() }, '파일 열기')));
   if (id === 'expired') return gate();
