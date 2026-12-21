@@ -217,59 +217,69 @@ async function open(id, at, whose, share) {
 // 점수 기준표: 내 점수에서 등수×킬×어시스트마다 예상 등락(그래프)과, 단계별 실제 평균(단계별 비교)
 const signed = (v) => (v == null ? '-' : v > 0 ? `+${v}` : `${v}`), tone = (v) => (v == null ? 'dim' : v > 0 ? 'good' : 'foe');
 const upTo = (n, top, unit) => `${n}${unit}${n === top ? '+' : ''}`;
-// 3D 예상도: x 어시스트, y 킬, z 등수. 구슬 색은 오르내림, 크기는 등락 폭. 끌면 돌아가고 누르면 고른다
-function cube({ value, guess, picked, pick, show }) {
+// 3D 예상도: 등수×킬×어시스트 입체를 색으로 채운다. 고른 지점에서 보는 쪽 모서리를 잘라 속을 보인다
+function cube({ value, picked, pick, show }) {
   const W = 860, H = 520, D = 2, el = h('canvas.cube', { width: W * D, height: H * D, tabindex: 0, role: 'img' }), g = el.getContext('2d');
-  const A = TOP.assists, K = TOP.kills, spot = (r, k, a) => [(a / A - 0.5) * 1.7, (k / K - 0.5) * 1.6, ((r - 1) / 15 - 0.5) * 3];
-  let yaw = -0.95, pitch = 0.45, dots = [], over = null, from = null, zoom = 1, mid = [0, 0];
-  const flat = ([x, y, z]) => { // 돌리고 원근을 준다. 셋째 값은 가까울수록 크다
-    const c = Math.cos(yaw), s = Math.sin(yaw), u = x * c - z * s, w = x * s + z * c, v = y * Math.cos(pitch) - w * Math.sin(pitch), d = y * Math.sin(pitch) + w * Math.cos(pitch), f = 7 / (7 - d);
-    return [W / 2 + (u * f - mid[0]) * zoom, H / 2 - (v * f - mid[1]) * zoom, d, f];
-  };
-  const line = (p, q, color, dash = []) => { const [a, b] = [flat(p), flat(q)]; g.strokeStyle = color; g.setLineDash(dash); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.setLineDash([]); };
-  function paint() {
-    g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H); g.lineWidth = 1; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = "13px 'Pretendard Variable', sans-serif";
-    // 어느 쪽으로 돌려도 축 이름까지 들어오게 맞춘다
-    zoom = 1; mid = [0, 0]; const box = [-1.1, 1.1].flatMap((x) => [-0.85, 0.95].flatMap((y) => [-1.75, 1.75].map((z) => flat([x, y, z])))), xs = box.map((p) => p[0] - W / 2), ys = box.map((p) => H / 2 - p[1]);
-    const fitTo = Math.min((W - 80) / (Math.max(...xs) - Math.min(...xs)), (H - 50) / (Math.max(...ys) - Math.min(...ys))); mid = [(Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2]; zoom = fitTo;
-    // 눈금은 보는 쪽 모서리에, 그 축의 바깥쪽으로 밀어 적는다
-    const near = (p, q) => (flat(spot(...p))[2] > flat(spot(...q))[2] ? p : q), a0 = near([8, 0, 0], [8, 0, A])[2], r0 = near([1, 0, 1.5], [16, 0, 1.5])[0], ax = a0 ? 1 : -1, rz = r0 > 1 ? 1 : -1;
-    const [rk, , ak] = [[1, 0, 0], [1, 0, A], [16, 0, 0], [16, 0, A]].reduce((m, x) => (flat(spot(...x))[0] < flat(spot(...m))[0] ? x : m)), kx = ak ? 1 : -1, kz = rk > 1 ? 1 : -1;
-    const words = [], label = ([x, y, z], dx, dz, t, big) => words.push([t, big, ...flat([x + dx, y, z + dz])]); // 구슬에 가리지 않게 나중에 적는다
-    for (const a of [0, A]) line(spot(1, K, a), spot(16, K, a), C.raise);
-    for (const r of [1, 4, 8, 12, 16]) { line(spot(r, 0, 0), spot(r, 0, A), C.line); label(spot(r, 0, a0), ax * 0.2, 0, `${r}등`); }
-    for (let a = 0; a <= A; a++) { line(spot(1, 0, a), spot(16, 0, a), C.line); label(spot(r0, 0, a), 0, rz * 0.2, upTo(a, A, '')); }
-    for (const [r, a] of [[1, 0], [1, A], [16, 0], [16, A]]) line(spot(r, 0, a), spot(r, K, a), C.raise);
-    for (let k = 1; k <= K; k++) label(spot(rk, k, ak), kx * 0.12, kz * 0.12, upTo(k, K, ''));
-    label(spot(8.5, 0, a0), ax * 0.5, 0, '등수', 1); label(spot(r0, 0, A / 2), 0, rz * 0.45, '어시스트', 1); label([spot(rk, 0, ak)[0], 0.98, spot(rk, 0, ak)[2]], 0, 0, '킬', 1);
-    dots = [];
-    for (let r = 1; r <= 16; r++) for (let k = 0; k <= K; k++) for (let a = 0; a <= A; a++) { const v = value(r, k, a), [x, y, d, f] = flat(spot(r, k, a)); dots.push({ q: [r, k, a], v, x, y, d, size: (Math.abs(v) - 8) / 33 * 0.072 * zoom * f, dim: guess(r, k, a) }); }
-    dots.sort((p, q) => p.d - q.d);
-    const on = String(picked()), hot = String(over ?? '');
-    for (const p of dots) {
-      const key = String(p.q), color = p.v > 0 ? '127 220 156' : '255 129 99'; g.globalAlpha = key === on || key === hot ? 1 : p.dim ? 0.25 : 1;
-      // 멀수록 어둡게, 왼쪽 위에서 빛을 받는 구슬
-      const far = Math.min(1, Math.max(0.5, 0.78 + p.d * 0.17)), ball = g.createRadialGradient(p.x - p.size * 0.35, p.y - p.size * 0.35, 0, p.x, p.y, p.size); ball.addColorStop(0, `rgb(${color.split(' ').map((c) => Math.min(255, c * far * 1.15)).join(' ')})`); ball.addColorStop(1, `rgb(${color.split(' ').map((c) => c * far * 0.6).join(' ')})`); g.fillStyle = ball;
-      g.beginPath(); g.arc(p.x, p.y, p.size, 0, 7); g.fill();
-      if (key === on || key === hot) { g.lineWidth = 2.5; g.strokeStyle = key === on ? C.ours : C.ink; g.stroke(); g.lineWidth = 1; }
+  const lo = [1, 0, 0], hi = [16, TOP.kills, TOP.assists], TICKS = [[1, 4, 8, 12, 16], [0, 1, 2, 3, 4], [0, 1, 2, 3]], TW = [256, 128, 128]; // 축 순서: 등수, 킬, 어시스트
+  const part = (q, i) => (q[i] - lo[i]) / (hi[i] - lo[i]) - 0.5, spot = (q) => [part(q, 2) * 1.9, part(q, 1) * 1.5, part(q, 0) * 3];
+  const set = (q, i, v) => q.with(i, v), mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+  let yaw = 0.85, pitch = 0.5, zoom = 1, mid = [0, 0], faces = [], over = null, from = null, skins = new Map();
+  const flat = ([x, y, z]) => { const c = Math.cos(yaw), s = Math.sin(yaw), w = x * s + z * c; return [W / 2 + (x * c - z * s - mid[0]) * zoom, H / 2 - (y * Math.cos(pitch) - w * Math.sin(pitch) - mid[1]) * zoom]; };
+  const at = (q) => flat(spot(q));
+  // 한 평면의 색. 점수가 바뀔 때만 다시 칠한다
+  function skin(axis, v) {
+    const key = `${axis} ${v}`; if (skins.has(key)) return skins.get(key);
+    const [i, j] = [0, 1, 2].filter((n) => n !== axis), w = TW[i], t = TW[j], c = h('canvas', { width: w, height: t }), p = c.getContext('2d'), img = p.createImageData(w, t), q = [0, 0, 0]; q[axis] = v;
+    for (let y = 0; y < t; y++) for (let x = 0; x < w; x++) {
+      q[i] = lo[i] + (x + 0.5) / w * (hi[i] - lo[i]); q[j] = lo[j] + (y + 0.5) / t * (hi[j] - lo[j]);
+      const n = value(...q), rgb = mix([34, 51, 56], n > 0 ? [127, 220, 156] : [255, 129, 99], Math.min(1, 0.12 + Math.abs(n) / 50)); img.data.set([...rgb, 255], (y * w + x) * 4);
     }
-    g.globalAlpha = 1;
-    const [r, k, a] = over ?? picked(), me = spot(r, k, a); // 고른 구슬의 자리: 바닥과 세 축으로 내린 점선
-    line(me, spot(r, 0, a), C.ours, [4, 4]); line(spot(r, 0, a), spot(r, 0, a0), C.ours, [4, 4]); line(spot(r, 0, a), spot(r0, 0, a), C.ours, [4, 4]);
-    for (const [t, big, x, y] of words) { g.lineWidth = 3; g.strokeStyle = '#1b292d'; g.strokeText(t, x, y); g.fillStyle = big ? C.ink : C.dim; g.fillText(t, x, y); }
-    show(r, k, a); el.setAttribute('aria-label', `3D 예상도, ${r}등 ${upTo(k, K, '킬')} ${upTo(a, A, '어시스트')} ${signed(value(r, k, a))}점`);
+    p.putImageData(img, 0, 0); skins.set(key, c); return c;
   }
-  const hit = (e) => { const b = el.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * W, y = (e.clientY - b.top) / b.height * H; return dots.findLast((p) => Math.hypot(p.x - x, p.y - y) <= p.size + 2)?.q ?? null; };
-  const turn = (x, y) => { yaw += x; pitch = Math.min(1.3, Math.max(0.05, pitch + y)); paint(); };
+  function face(axis, v, a, b, shade) { // a~b: 그 평면에서 보이는 범위
+    const [i, j] = [0, 1, 2].filter((n) => n !== axis), corner = (x, y) => at(set(set(set(lo, axis, v), i, x), j, y)), o = corner(lo[i], lo[j]), u = corner(hi[i], lo[j]), n = corner(lo[i], hi[j]), c = skin(axis, v);
+    const m = [u[0] - o[0], u[1] - o[1], n[0] - o[0], n[1] - o[1]], quad = [corner(a[i], a[j]), corner(b[i], a[j]), corner(b[i], b[j]), corner(a[i], b[j])], path = () => { g.beginPath(); quad.forEach((p) => g.lineTo(...p)); g.closePath(); };
+    if (a[i] === b[i] || a[j] === b[j]) return;
+    g.save(); path(); g.clip(); g.transform(m[0] / c.width, m[1] / c.width, m[2] / c.height, m[3] / c.height, o[0], o[1]); g.drawImage(c, 0, 0); g.restore();
+    path(); g.fillStyle = `rgb(0 0 0 / ${shade})`; g.fill(); g.lineWidth = 1; g.strokeStyle = 'rgb(0 0 0 / .22)';
+    for (const [x, y] of [[i, j], [j, i]]) for (const t of TICKS[x]) if (t > Math.min(a[x], b[x]) && t < Math.max(a[x], b[x])) { const p = set(set(lo, axis, v), x, t); g.beginPath(); g.moveTo(...at(set(p, y, a[y]))); g.lineTo(...at(set(p, y, b[y]))); g.stroke(); }
+    path(); g.strokeStyle = 'rgb(237 242 238 / .55)'; g.stroke();
+    faces.push((x, y) => { // 화면의 점이 이 면 위면 [등수, 킬, 어시스트]
+      const det = m[0] * m[3] - m[1] * m[2]; if (Math.abs(det) < 1) return null;
+      const s = ((x - o[0]) * m[3] - (y - o[1]) * m[2]) / det, t = ((y - o[1]) * m[0] - (x - o[0]) * m[1]) / det, q = set(set(set(lo, axis, v), i, lo[i] + s * (hi[i] - lo[i])), j, lo[j] + t * (hi[j] - lo[j]));
+      return [i, j].every((n) => q[n] >= Math.min(a[n], b[n]) - 1e-6 && q[n] <= Math.max(a[n], b[n]) + 1e-6) ? q.map(Math.round) : null;
+    });
+  }
+  function paint() {
+    g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H); g.lineJoin = 'round'; zoom = 1; mid = [0, 0];
+    const big = Math.min(2, Math.max(1, W / (el.clientWidth || W))), box = [-1.2, 1.2].flatMap((x) => [-0.8, 0.9].flatMap((y) => [-1.75, 1.75].map((z) => flat([x, y, z])))), xs = box.map((p) => p[0] - W / 2), ys = box.map((p) => H / 2 - p[1]), [l, r, d, t] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    [zoom, mid] = [Math.min((W - 60 * big) / (r - l), (H - 36 * big) / (t - d)), [(l + r) / 2, (d + t) / 2]]; // 어느 쪽으로 돌려도 축 이름까지 들어오게
+    const near = [Math.cos(yaw) > 0 ? 16 : 1, hi[1], Math.sin(yaw) > 0 ? hi[2] : 0], far = near.map((v, i) => lo[i] + hi[i] - v), me = picked(), dark = [0.12, 0, 0.22];
+    faces = [];
+    for (const i of [0, 1, 2]) face(i, near[i], far, near, dark[i]);
+    if (me.every((v, i) => v !== near[i])) for (const i of [0, 1, 2]) face(i, me[i], me, near, dark[i]); // 잘린 자리는 바깥 면을 정확히 덮는다
+    g.font = `${13 * big}px 'Pretendard Variable', sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const ax = near[2] ? 1 : -1, rz = near[0] > 1 ? 1 : -1, word = (q, dx, dy, dz, t, name) => { const [x, y, z] = spot(q), p = flat([x + dx * big, y + dy, z + dz * big]); g.fillStyle = name ? C.ink : C.dim; g.fillText(t, ...p); };
+    for (const t of TICKS[0]) word([t, 0, near[2]], ax * 0.16, 0, 0, `${t}등`); word([8.5, 0, near[2]], ax * 0.42, 0, 0, '등수', 1);
+    for (const t of TICKS[2]) word([near[0], 0, t], 0, 0, rz * 0.16, upTo(t, hi[2], '')); word([near[0], 0, hi[2] / 2], 0, 0, rz * 0.4, '어시스트', 1);
+    const side = [[near[0], 0, far[2]], [far[0], 0, near[2]]].reduce((m, q) => (at(q)[0] < at(m)[0] ? q : m)), sx = side[2] === near[2] ? ax * 0.1 : -ax * 0.1, sz = side[0] === near[0] ? rz * 0.1 : -rz * 0.1; // 킬 눈금은 왼쪽 모서리
+    for (const t of TICKS[1].slice(1)) word([side[0], t, side[2]], sx, 0, sz, upTo(t, hi[1], '')); word([side[0], hi[1], side[2]], sx, 0.16 * big, sz, '킬', 1);
+    const dot = (q, color) => { g.beginPath(); g.arc(...at(q), 6 * big, 0, 7); g.fillStyle = '#1b292d'; g.fill(); g.lineWidth = 3 * big; g.strokeStyle = color; g.stroke(); };
+    dot(me, C.ours); if (over) dot(over, C.ink);
+    show(...(over ?? me)); el.setAttribute('aria-label', `3D 예상도, ${me[0]}등 ${upTo(me[1], hi[1], '킬')} ${upTo(me[2], hi[2], '어시스트')} ${signed(Math.round(value(...me)))}점`);
+  }
+  const hit = (e) => { const b = el.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * W, y = (e.clientY - b.top) / b.height * H; for (const f of faces.toReversed()) { const q = f(x, y); if (q) return q; } return null; };
+  const turn = (x, y) => { yaw += x; pitch = Math.min(1.35, Math.max(0.1, pitch + y)); paint(); };
   el.onpointerdown = (e) => { from = { x: e.clientX, y: e.clientY, far: 0 }; el.setPointerCapture(e.pointerId); };
   el.onpointermove = (e) => {
     if (from) { const x = e.clientX - from.x, y = e.clientY - from.y; from = { x: e.clientX, y: e.clientY, far: from.far + Math.abs(x) + Math.abs(y) }; if (from.far > 4) { over = null; turn(x * 0.008, y * 0.008); } return; }
     const q = hit(e); el.style.cursor = q ? 'pointer' : 'grab'; if (String(q) !== String(over)) { over = q; paint(); }
   };
-  el.onpointerup = (e) => { const q = from?.far <= 4 && hit(e); from = null; if (q) { pick(q); paint(); } };
+  el.onpointerup = (e) => { const q = from?.far <= 4 && hit(e); from = null; if (q) { over = null; pick(q); paint(); } };
   el.onpointercancel = () => { from = null; }; el.onpointerleave = () => { if (over) { over = null; paint(); } };
   el.onkeydown = (e) => { const d = { ArrowLeft: [-0.12, 0], ArrowRight: [0.12, 0], ArrowUp: [0, -0.12], ArrowDown: [0, 0.12] }[e.key]; if (d) { e.preventDefault(); turn(...d); } };
-  return { el, paint };
+  new ResizeObserver(paint).observe(el);
+  return { el, paint, fresh: () => { skins = new Map(); paint(); } };
 }
 async function rpPage() {
   const all = await api('rp');
@@ -283,12 +293,13 @@ async function rpPage() {
     if (!model) return [h('p.dim', {}, '기록이 더 쌓이면 표시')];
     const { at, exact, rows, lo, hi } = model; score = Math.min(hi, Math.max(lo, score));
     const out = h('output', { for: 'rp' }), table = h('table.heat'), line = h('.rpline'), chips = h('.chips'), read = h('.read', { 'aria-live': 'polite' });
-    const solid = tab === 'cube' && cube({ value: (...q) => at(score, ...q), guess: (...q) => !same(rows, ...q, 1).length, picked: () => sel, pick: (q) => { sel = q; },
-      show: (r, k, a) => { const v = at(score, r, k, a); read.replaceChildren(h('span', {}, `${r}등 · ${upTo(k, TOP.kills, '킬')} · ${upTo(a, TOP.assists, '어시스트')}`), h(`b.${tone(v)}`, {}, signed(v)), h('span.dim', {}, `${score} → ${score + v}점`)); } });
+    const cuts = [['등수', 1, 16], ['킬', 0, TOP.kills], ['어시스트', 0, TOP.assists]].map(([name, min, max], i) => { const el = h('input', { type: 'range', min, max, 'aria-label': name, oninput: () => { sel = sel.with(i, Number(el.value)); solid.paint(); } }); return { name, el }; });
+    const solid = tab === 'cube' && cube({ value: (...q) => exact(score, ...q), picked: () => sel, pick: (q) => { sel = q; },
+      show: (r, k, a) => { cuts.forEach(({ el }, i) => { el.value = sel[i]; }); const v = at(score, r, k, a); read.replaceChildren(h('span', {}, `${r}등 · ${upTo(k, TOP.kills, '킬')} · ${upTo(a, TOP.assists, '어시스트')}`), h(`b.${tone(v)}`, {}, signed(v)), h('span.dim', {}, `${score} → ${score + v}점${same(rows, r, k, a, 1).length ? '' : ' · 비슷한 기록 없음'}`)); } });
     const paint = () => { // 점수를 끄는 동안에는 그래프만 다시 그린다
       out.textContent = `${score}점 · ${tierOf(score).sub}`;
       redraw(chips, FLOORS.map(([t, f], i) => [t, Math.max(lo, f), Math.min(hi, FLOORS[i + 1]?.[1] ?? hi)]).filter(([, a, b]) => a < b).map(([t, a, b]) => button(t, tierOf(score).tier === t, () => pickScore(Math.round((a + b) / 20) * 10))));
-      if (solid) return solid.paint();
+      if (solid) return solid.fresh();
       const as = [...Array(TOP.assists + 1).keys()], ks = [...Array(TOP.kills + 1).keys()];
       redraw(table, [h('thead', {}, h('tr', {}, h('td'), as.map((a) => h('th', { scope: 'colgroup', colspan: ks.length }, upTo(a, TOP.assists, '어시')))), h('tr', {}, h('th', { scope: 'col' }, '등수'), as.map(() => ks.map((k) => h('th', { scope: 'col' }, upTo(k, TOP.kills, '킬')))))),
         h('tbody', {}, [...Array(16).keys()].map((i) => h('tr', {}, h('th', { scope: 'row' }, `${i + 1}등`), as.map((a) => ks.map((k) => {
@@ -313,8 +324,8 @@ async function rpPage() {
     const bar = h('input', { type: 'range', id: 'rp', min: lo, max: hi, step: 10, oninput: () => { pickScore(Number(bar.value)); paint(); } }); bar.value = score;
     paint();
     return [h('.set', {}, h('label', { for: 'rp' }, '시작 점수'), bar, out),
-      chips, solid ? [solid.el, read] : [h('.heatbox', {}, table), line],
-      h('p.dim.note', {}, `${rows.length}판으로 추정 · 오차 중간값 ${model.off}점 · 오르내림 ${Math.round(model.hit * 100)}% 일치 · 시작 점수 100점마다 ${signed(Math.round(model.per * 10) / 10)}점 · ${solid ? '흐린 구슬은 비슷한 기록 없음 · 클수록 큰 등락 · 끌어서 회전' : '흐린 칸은 비슷한 기록 없음 · 점은 실제 기록'}`)];
+      chips, solid ? [read, solid.el, h('.cuts', {}, cuts.map(({ name, el }) => h('label', {}, name, el)))] : [h('.heatbox', {}, table), line],
+      h('p.dim.note', {}, `${rows.length}판으로 추정 · 오차 중간값 ${model.off}점 · 오르내림 ${Math.round(model.hit * 100)}% 일치 · 시작 점수 100점마다 ${signed(Math.round(model.per * 10) / 10)}점 · ${solid ? '밝을수록 큰 등락 · 끌어서 회전' : '흐린 칸은 비슷한 기록 없음 · 점은 실제 기록'}`)];
   }
   const steps = () => [h('table.rpgrid.cmp', {}, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '단계'), h('th', { scope: 'col' }, '판'), RANKS.map((rk) => h('th', { scope: 'col' }, rk[0])), h('th', { scope: 'col' }, '오르는 등수'))),
     h('tbody', {}, bands(all.filter((r) => r.mode === mode)).map((b) => {
