@@ -1,35 +1,19 @@
-# v1.2.3 태그를 올리면 맥에서 설치 파일을 모두 만들고, 맥과 윈도우에서 켜 본 뒤 둘 다 되면 새 버전으로 올린다
-# (윈도우 러너는 영어라 설치 파일의 한글 이름이 깨져서 맥에서 만든다)
+# 설치 파일은 scripts/app-release.sh가 맥에서 만들어 비공개 초안으로 올린다. 여기서는 윈도우에 깔아 보고 되면 공개한다
 name: release
-on: { push: { tags: ['v*'] } }
+on: { workflow_dispatch: { inputs: { tag: { required: true } } } }
 permissions: { contents: write }
-env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+env: { TAG: '${{ inputs.tag }}', GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
 defaults: { run: { shell: bash, working-directory: desktop } }
 jobs:
-  build:
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: 24, cache: npm, cache-dependency-path: desktop/package-lock.json }
-      - run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
-      - run: npm ci
-      - run: npm test
-      - run: npm run dist -- --mac --win
-      - run: npm run smoke -- dist/mac-arm64/Bokgi.app/Contents/MacOS/Bokgi
-      - run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "배그 복기 ${GITHUB_REF_NAME#v}" --notes "윈도우는 .exe, 맥(M1 이후)은 .dmg"
-          gh release upload "$GITHUB_REF_NAME" dist/bokgi-*.* dist/latest*.yml --clobber
   windows:
-    needs: build
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+        with: { ref: '${{ inputs.tag }}' }
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
-      - run: gh release download "$GITHUB_REF_NAME" --pattern '*.exe' --dir dist
+      - run: gh release download "$TAG" --pattern '*.exe' --dir dist
       - name: 설치하고 바로가기·파일 연결 확인
         shell: pwsh
         run: |
@@ -51,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - working-directory: .
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+        run: gh release edit "$TAG" --draft=false --latest
   # 바로 앞 버전을 깐 윈도우 앱이 스스로 새 버전으로 바뀌는지
   update:
     needs: publish
@@ -60,8 +44,8 @@ jobs:
     defaults: { run: { shell: pwsh, working-directory: . } }
     steps:
       - run: |
-          $new = $env:GITHUB_REF_NAME.Substring(1)
-          $old = gh release list --exclude-drafts --json tagName -q '.[].tagName' | Where-Object { $_ -ne $env:GITHUB_REF_NAME } | Select-Object -First 1
+          $new = $env:TAG.Substring(1)
+          $old = gh release list --exclude-drafts --json tagName -q '.[].tagName' | Where-Object { $_ -ne $env:TAG } | Select-Object -First 1
           if (-not $old) { 'no previous version'; exit 0 }
           gh release download $old --pattern '*.exe' --dir dist
           Start-Process (Get-Item dist/*.exe) -ArgumentList '/S' -Wait
@@ -83,8 +67,8 @@ jobs:
     defaults: { run: { shell: bash, working-directory: . } }
     steps:
       - run: |
-          new=${GITHUB_REF_NAME#v}; app=/Applications/Bokgi.app
-          old=$(gh release list --exclude-drafts --json tagName -q '.[].tagName' | grep -vx "$GITHUB_REF_NAME" | head -1)
+          new=${TAG#v}; app=/Applications/Bokgi.app
+          old=$(gh release list --exclude-drafts --json tagName -q '.[].tagName' | grep -vx "$TAG" | head -1)
           [ "$(printf '%s\n' v1.3.1 "$old" | sort -V | head -1)" = v1.3.1 ] || { echo "$old: 스스로 바뀌지 않는 버전"; exit 0; }
           gh release download "$old" --pattern '*.dmg' --dir dist
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/old dist/*.dmg; ditto /tmp/old/Bokgi.app "$app"; hdiutil detach /tmp/old
