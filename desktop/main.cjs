@@ -1,6 +1,6 @@
 // 배그 복기 앱: 웹과 같은 화면을 앱 안의 파일로 띄우고, 내려받은 판 파일(.bokgi)을 보여 준다
 const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, session, shell } = require('electron');
-const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url'), { parse } = require('./file.cjs');
+const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url'), { parse, linkOf } = require('./file.cjs');
 const WEB = app.isPackaged ? path.join(process.resourcesPath, 'web') : path.join(__dirname, '../web/public'), HOME = 'app://bokgi/index.html';
 const SITE = (!app.isPackaged && process.env.BOKGI_SITE) || 'https://pubg-review.devsworker.workers.dev';
 // 웹에서 새 화면을 받아 쓴다. 화면이 이 앱에 없는 기능을 부르게 되면 SHELL과 web/src/index.js의 SHELL을 함께 올린다
@@ -16,7 +16,8 @@ async function far(req, base, path) {
 let screen = null;
 const CSP = fs.readFileSync(path.join(WEB, '_headers'), 'utf8').match(/Content-Security-Policy: (.*)/)[1];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp' };
-const shown = new Map(), waiting = []; // 창마다 보여 줄 판, 켜지기 전에 열라고 받은 파일
+const shown = new Map(), waiting = []; // 창마다 보여 줄 판, 켜지기 전에 열라고 받은 파일과 주소
+let started = false; // 화면을 내줄 준비가 끝났는지. app.isReady()는 화면을 받는 동안에도 참이라 그때 창을 열면 빈 창이 된다
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 const kept = () => path.join(app.getPath('userData'), 'screen.json');
@@ -84,25 +85,33 @@ function openFile(file, from) {
   const w = from && !shown.has(from.webContents.id) ? from : BrowserWindow.getAllWindows().find((x) => !shown.has(x.webContents.id)); // 빈 창이 있으면 거기에
   if (w) { shown.set(w.webContents.id, saved); w.reload(); w.show(); } else show(saved);
 }
-function show(saved) {
+// 디스코드 버튼(bokgi://)이 가리키는 판
+function openLink(url) {
+  const spot = linkOf(url), w = spot && BrowserWindow.getAllWindows().find((x) => !shown.has(x.webContents.id));
+  if (!spot) return;
+  if (w) { w.loadURL(`${HOME}#${spot}`); if (w.isMinimized()) w.restore(); w.show(); w.focus(); } else show(null, spot);
+}
+const openAny = (x) => (!started ? waiting.push(x) : x.startsWith('bokgi:') ? openLink(x) : openFile(x));
+function show(saved, spot) {
   const w = new BrowserWindow({ width: 1440, height: 900, minWidth: 800, minHeight: 560, backgroundColor: '#10161f', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, autoplayPolicy: 'no-user-gesture-required' } }), id = w.webContents.id;
   if (saved) shown.set(id, saved);
   w.on('closed', () => shown.delete(id));
   // 바깥 링크는 브라우저로, 앱 창은 앱 화면에만
   w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   w.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(HOME)) e.preventDefault(); });
-  w.loadURL(HOME);
+  w.loadURL(spot ? `${HOME}#${spot}` : HOME);
 }
 async function choose(from) {
   const r = await dialog.showOpenDialog(...(from ? [from] : []), { filters: [{ name: '배그 상세 전적', extensions: ['bokgi'] }], properties: ['openFile', 'multiSelections'] });
   for (const f of r.filePaths) openFile(f, from);
 }
-const fromArgs = (argv) => argv.slice(1).filter((x) => x.endsWith('.bokgi'));
+const fromArgs = (argv) => argv.slice(1).filter((x) => x.endsWith('.bokgi') || linkOf(x));
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', (_, argv, cwd) => { const l = fromArgs(argv); for (const f of l) openFile(path.resolve(cwd, f)); if (!l.length) { const w = BrowserWindow.getAllWindows()[0]; if (w) { w.restore(); w.focus(); } else show(); } });
-  app.on('open-file', (e, f) => { e.preventDefault(); if (app.isReady()) openFile(f); else waiting.push(f); });
+  app.on('second-instance', (_, argv, cwd) => { const l = fromArgs(argv); for (const f of l) openAny(linkOf(f) ? f : path.resolve(cwd, f)); if (!l.length) { const w = BrowserWindow.getAllWindows()[0]; if (w) { w.restore(); w.focus(); } else show(); } });
+  app.on('open-file', (e, f) => { e.preventDefault(); openAny(f); });
+  app.on('open-url', (e, url) => { e.preventDefault(); openAny(url); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   const win = (e) => BrowserWindow.fromWebContents(e.sender);
   ipcMain.handle('saved', (e) => shown.get(e.sender.id) ?? null);
@@ -115,7 +124,7 @@ else {
     try { const r = await net.fetch(`${SITE}/app/tier/${account}`, { headers: { 'X-Ticket': ticket } }); return r.ok ? await r.json() : { failed: r.status }; } catch { return { failed: 0 }; }
   });
   app.whenReady().then(async () => {
-    if (app.isPackaged) await refresh();
+    if (app.isPackaged) { app.setAsDefaultProtocolClient('bokgi'); await refresh(); }
     protocol.handle('app', async (req) => {
       const u = new URL(req.url), out = u.host === 'bokgi' && FAR.find(([re]) => re.test(u.pathname));
       if (out) return far(req, out[1], out[1] === SITE ? u.pathname : u.pathname.match(out[0])[1]);
@@ -138,7 +147,8 @@ else {
       { label: '편집', submenu: [{ label: '복사', role: 'copy' }, { label: '붙여넣기', role: 'paste' }, { label: '모두 선택', role: 'selectAll' }] },
       { label: '보기', submenu: [{ label: '확대', role: 'zoomIn' }, { label: '축소', role: 'zoomOut' }, { label: '원래 크기', role: 'resetZoom' }, { type: 'separator' }, { label: '전체 화면', role: 'togglefullscreen' }] },
     ]));
-    for (const f of [...waiting, ...fromArgs(process.argv)]) openFile(f);
+    started = true;
+    for (const f of [...waiting, ...fromArgs(process.argv)]) openAny(f);
     if (!BrowserWindow.getAllWindows().length) show();
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) show(); });
   });
