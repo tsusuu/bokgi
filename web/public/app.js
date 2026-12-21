@@ -10,8 +10,12 @@ const C = { ours: '#ffd23f', foe: '#ff8163', blue: '#69b1ff', ink: '#edf2ee', di
 // 적 팀 색(등수 순). 팀이 더 많으면 돌려쓰고, 번호로 구분한다. 노랑은 보고 있는 팀, 파랑은 자기장이라 비워 둔다
 const TEAMS = ['#ff6b5e', '#4fd9f0', '#7ee35a', '#ff9ff3', '#ff9a3c', '#b79bff', '#2fd6b0', '#ff5fa8', '#e4e8e6', '#d98a5b', '#a6c34c', '#d46bff', '#8fa9c4', '#f2b8a0', '#5fb878'];
 const SMOKE = 400; // 연막 지속 40초(배그 관전 화면 기준)
-// 아이템 그림. 그림이 없는 새 아이템이면 이름 첫 글자들만
-const icon = (x) => (missing.has(x.id) ? h('i', {}, x.name.slice(0, 2)) : h('img', { src: `icons/${x.id}.webp`, alt: '', 'data-n': x.name.slice(0, 2), onerror: ({ target: o }) => { missing.add(o.src.match(/([^/]+)\.webp$/)[1]); o.replaceWith(h('i', {}, o.dataset.n)); } }));
+// 아이템 그림. 같은 부착물이 크기별로 나뉜 것(소음기 SMG·AR 등) 중 그림이 없는 것은 같은 종류 그림을 쓰고, 그것도 없는 새 아이템(하이브리드 스코프 등)은 이름 글자로
+const LIKE = [[/Upper_ACOG/, 'Item_Attach_Weapon_Upper_ACOG_01_C'], [/Upper_DotSight/, 'Item_Attach_Weapon_Upper_DotSight_01_C'], [/Upper_Holosight/, 'Item_Attach_Weapon_Upper_Holosight_C'], [/Upper_Aimpoint/, 'Item_Attach_Weapon_Upper_Aimpoint_C'], [/Upper_Scope3x/, 'Item_Attach_Weapon_Upper_Scope3x_C'], [/Upper_Scope6x/, 'Item_Attach_Weapon_Upper_Scope6x_C'], [/Upper_CQBSS/, 'Item_Attach_Weapon_Upper_CQBSS_C'], [/Upper_PM2/, 'Item_Attach_Weapon_Upper_PM2_01_C'],
+  [/Muzzle_Suppressor/, 'Item_Attach_Weapon_Muzzle_Suppressor_Large_C'], [/Muzzle_Compensator/, 'Item_Attach_Weapon_Muzzle_Compensator_Large_C'], [/Muzzle_FlashHider/, 'Item_Attach_Weapon_Muzzle_FlashHider_Large_C'], [/Lower_AngledForeGrip/, 'Item_Attach_Weapon_Lower_AngledForeGrip_C'], [/Lower_LightweightForeGrip/, 'Item_Attach_Weapon_Lower_LightweightForeGrip_C'], [/Lower_Foregrip/, 'Item_Attach_Weapon_Lower_Foregrip_C'], [/Lower_HalfGrip/, 'Item_Attach_Weapon_Lower_HalfGrip_C'], [/Lower_ThumbGrip/, 'Item_Attach_Weapon_Lower_ThumbGrip_C'], [/Lower_LaserPointer/, 'Item_Attach_Weapon_Lower_LaserPointer_C'],
+  [/Magazine_ExtendedQuickDraw/, 'Item_Attach_Weapon_Magazine_ExtendedQuickDraw_Large_C'], [/Magazine_Extended/, 'Item_Attach_Weapon_Magazine_Extended_Large_C'], [/Magazine_QuickDraw/, 'Item_Attach_Weapon_Magazine_QuickDraw_Large_C'], [/Stock_AR_Composite/, 'Item_Attach_Weapon_Stock_AR_Composite_C']];
+const pic = (id) => (missing.has(id) ? LIKE.find(([re]) => re.test(id))?.[1] : id);
+const icon = (x) => { const id = pic(x.id); return !id || missing.has(id) ? h('i.word', {}, x.name) : h('img', { src: `icons/${id}.webp`, alt: '', 'data-id': x.id, 'data-n': x.name, onerror: ({ target: o }) => { missing.add(o.src.match(/([^/]+)\.webp$/)[1]); o.replaceWith(icon({ id: o.dataset.id, name: o.dataset.n })); } }); }; // 화면을 다시 그리면 img를 재사용하므로 onerror는 그때의 속성으로 판단한다
 const missing = new Set();
 // 탈것 그림 [팀 색으로 칠할 몸통, 어둡게 칠할 창·바퀴]
 const dot = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
@@ -57,17 +61,23 @@ async function api(path, opt) {
 }
 const km = (v) => `${(v / 1000).toFixed(1)}km`, counts = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => (n > 1 ? `${k} ${n}` : k)).join(', ');
 // 탈락 연출의 글자가 켜지는 차례(1/100초)
-const BLINK = [8, 26, 14, 20, 30, 10, 32, 18, 24, 12], calm = matchMedia('(prefers-reduced-motion: reduce)');
+const BLINK = [8, 26, 14, 20, 30, 10, 32, 18, 24, 12], calm = matchMedia('(prefers-reduced-motion: reduce)'), WIDE = matchMedia('(min-width: 761px)');
 const m1 = (v) => `${Math.round(v)}m`, sec = (v) => `${Math.round(v)}초`, pct = (a, b) => (b ? `${Math.round(a / b * 100)}%` : '-');
 const ago = (t) => new Date(t).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
 let me = null, view = null, stop = () => {};
 
-// ── 설정: UI 배율(이 브라우저·앱에만 남는다)과 전체화면 ──
+// ── 설정: UI 배율(이 브라우저·앱에만 남는다)과 전체화면 안내 ──
 const ui = () => Math.min(1.5, Math.max(0.7, Number(localStorage.ui) || 1));
 const setUi = (v) => { localStorage.ui = v; document.documentElement.style.setProperty('--ui', ui()); dispatchEvent(new Event('resize')); };
 const full = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
-const fullButton = () => document.fullscreenEnabled && h('button.btn.wide', { 'data-full': 1, onclick: full }, document.fullscreenElement ? '전체화면 해제' : '전체화면');
-document.addEventListener('fullscreenchange', () => { for (const b of document.querySelectorAll('[data-full]')) b.textContent = document.fullscreenElement ? '전체화면 해제' : '전체화면'; });
+const FULL_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌃⌘F' : 'F11'; // 전체화면은 버튼 없이 키로 안내한다(앱 메뉴 보기 > 전체 화면과 같은 키)
+const fullHint = () => h('span.dim', {}, `전체화면은 ${FULL_KEY}`);
+// 리플레이를 열 때의 기본값. 설정창에서 바꾸고 이 브라우저·앱에만 남는다
+const RATES = [1, 2, 4, 8, 16], LAYERS = [['name', '이름'], ['trail', '동선'], ['route', '전체 경로'], ['shot', '사격'], ['nade', '투척'], ['dead', '사망']];
+const SHOW = { name: true, trail: true, route: false, shot: true, nade: true, dead: false };
+const pref = () => { try { return JSON.parse(localStorage.pref ?? '{}'); } catch { return {}; } };
+const setPref = (k, v) => { localStorage.pref = JSON.stringify({ ...pref(), [k]: v }); };
+const startRate = () => (RATES.includes(pref().rate) ? pref().rate : 4), startShow = () => ({ ...SHOW, ...pref().show });
 document.documentElement.style.setProperty('--ui', ui());
 let updated = () => {}; // 설정창이 열려 있으면 업데이트 진행 상황을 그린다
 DESK?.onUpdate?.((s) => {
@@ -88,7 +98,11 @@ function settings() {
     up.textContent = !s ? '확인 실패, 다시' : s.ready ? `${s.next} 업데이트하고 다시 시작` : s.failed ?? (s.percent != null ? `${s.next} 받는 중 ${s.percent}%` : s.next ? `새 버전 ${s.next}` : '최신 버전');
   };
   const box = h('dialog.settings', { 'aria-label': '설정', onclose: () => box.remove(), onclick: (e) => { if (e.target === box) box.close(); } }, h('div', {}, h('header', {}, h('h2', {}, '설정'), h('button.btn', { onclick: () => box.close() }, '닫기')),
-    h('label', { for: 'ui' }, 'UI 배율'), h('.set', {}, bar, out, h('button.btn', { onclick: () => { setUi(1); show(); } }, '기본값')), fullButton(),
+    h('label', { for: 'ui' }, 'UI 배율'), h('.set', {}, bar, out, h('button.btn', { onclick: () => { setUi(1); show(); } }, '기본값')),
+    h('label', { for: 'rate' }, '처음 재생 속도'), h('.set', {}, h('select', { id: 'rate', onchange: (e) => setPref('rate', Number(e.target.value)) }, RATES.map((r) => h('option', { value: r, selected: r === startRate() }, `${r}배`)))),
+    h('p', {}, '리플레이를 열 때 켜 둘 표시'), h('.chips', {}, LAYERS.map(([k, text]) => h('button.btn', { 'aria-pressed': startShow()[k], onclick: (e) => { const show = { ...startShow(), [k]: !startShow()[k] }; setPref('show', show); e.currentTarget.setAttribute('aria-pressed', show[k]); } }, text))),
+    FIND?.names().length > 0 && h('.set.line', {}, h('span', {}, '최근 검색한 닉네임 ', h('b', {}, `${FIND.names().length}개`)), h('button.btn', { onclick: (e) => { localStorage.removeItem('found'); e.currentTarget.parentNode.remove(); if (location.hash.length < 2) finder(); } }, '지우기')),
+    h('.set.line', {}, fullHint()),
     DESK && h('.set.line', {}, h('span', {}, '버전 ', ver), DESK.update ? up : h('span', {}, '앱을 다시 켜면 업데이트')),
     h('a', { href: `${DESK ? 'https://pubg-review.devsworker.workers.dev' : ''}/privacy`, target: '_blank', rel: 'noreferrer' }, '개인정보 처리방침')));
   DESK?.version?.().then((v) => { ver.textContent = v; });
@@ -130,7 +144,7 @@ const profile = (name) => { location.hash = `p/${name}`; };
 function finder() {
   const box = h('input', { type: 'search', placeholder: '스팀 배그 닉네임', 'aria-label': '스팀 배그 닉네임', autofocus: true, spellcheck: 'false', maxlength: 30 }), l = FIND.names();
   app.replaceChildren(h('.gate.find', {}, h('h1', {}, '배그 복기'), h('form', { onsubmit: (e) => { e.preventDefault(); if (box.value.trim()) profile(box.value.trim()); } }, box, h('button.btn.main', {}, '검색')),
-    l.length > 0 && h('.chips', {}, l.map((n) => h('button.btn', { onclick: () => profile(n) }, n))), h('.chips', {}, h('button.btn', { onclick: () => DESK.open() }, '파일 열기'), fullButton(), gear())));
+    l.length > 0 && h('.chips', {}, l.map((n) => h('button.btn', { onclick: () => profile(n) }, n))), h('.chips', {}, h('button.btn', { onclick: () => DESK.open() }, '파일 열기'), gear(), h('.full', {}, fullHint()))));
   box.focus();
 }
 // 찾은 사람의 최근 14일 판
@@ -161,6 +175,7 @@ function game(g) {
     h('span.num', {}, `${i.rank ? `${points(i.rank, i.kills)}점, ` : ''}${i.kills}킬, 딜량 ${i.dmg.toLocaleString()}`, h('br'), h('span.dim', {}, new Date(g.at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }))));
 }
 
+const SITE = 'https://pubg-review.devsworker.workers.dev';
 // 판 파일(.bokgi) 내려받기. 읽는 쪽은 desktop/file.cjs. row: 목록 한 줄(앱 검색에서는 서버 목록이 없어 이것을 담는다), seen: 판 화면에서 이미 받은 것
 async function saveFile(id, row, seen = {}) {
   const n = (v) => String(v).padStart(2, '0');
@@ -190,11 +205,13 @@ function rowMenu(e, g) {
 }
 
 const listHref = () => (FIND?.who() ? `#p/${FIND.who().name}` : '#');
-async function open(id, at) {
+async function open(id, at, whose, share) {
   app.replaceChildren(h('p.wait', {}, '불러오는 중'));
   const [pack, all, habits] = await Promise.all(FIND ? [FIND.pack(id), FIND.row(id, FIND.who()?.id).then((r) => [r]), []] : [api(`match/${id}`), api('matches'), api(`habits/${id}`)]);
-  if (pack.failed) return app.replaceChildren(h('.gate', {}, h('h1', {}, pack.state === 'wait' ? '수집 중' : '기록 없음'), h('p', {}, pack.state === 'wait' ? '1~2분 후 새로고침' : '보관 기간(14일) 만료 또는 수집 실패'), h('p', {}, h('br'), h('a.btn', { href: listHref() }, '매치 목록'))));
-  new View(new Match(pack), all.find((x) => x.id === id), at, habits.failed ? [] : habits);
+  if (pack.failed) return app.replaceChildren(h('.gate', {}, h('h1', {}, pack.state === 'wait' ? '수집 중' : '기록 없음'), h('p', {}, pack.state === 'wait' ? '1~2분 후 새로고침' : '보관 기간(14일) 만료 또는 수집 실패'), h('p', {}, h('br'), h('a.btn', { href: listHref() }, '매치 목록'), FIND && [' ', h('a.btn', { href: `${SITE}/${location.hash}`, target: '_blank' }, '웹으로 열기')])));
+  const row = all.find((x) => x.id === id), team = pack.players.find((p) => p.a === whose)?.t; // whose: 링크를 올린 쪽 팀으로 연다
+  new View(new Match(pack), team === undefined ? row : { ...row, info: { ...row?.info, team } }, at, habits.failed ? [] : habits);
+  if (share) view.share();
 }
 
 // 점수 기준표: 모드·티어·단계를 골라 등수×킬 평균 등락, 단계별 비교
@@ -238,12 +255,14 @@ async function rpPage() {
 class View {
   constructor(m, row, at, habits) {
     stop();
-    Object.assign(this, { m, habits, clans: {}, rows: new Map(), outs: new Set(), fell: new Map(), open: null, pics: {}, tiers: new Map(), rps: new Map(), t: at ?? 0, rate: 4, playing: false, tab: '타임라인', show: { name: true, trail: true, route: false, shot: true, nade: true, dead: false }, tool: null, draw: [], pick: null, follow: false, fight: null, film: null, live: new AbortController() });
+    Object.assign(this, { m, habits, clans: {}, rows: new Map(), outs: new Set(), fell: new Map(), open: null, pics: {}, tiers: new Map(), rps: new Map(), t: at ?? 0, rate: startRate(), playing: false, tab: '타임라인', show: startShow(), tool: null, draw: [], pick: null, follow: false, fight: null, film: null, live: new AbortController() });
     this.ours = row?.info?.team ?? m.teams[0].id; if (SAVED) this.tiers = new Map(SAVED.tiers);
     this.build(); this.setTeam(this.ours, at === undefined); this.loadClans();
     const on = { signal: this.live.signal };
     this.watch = new ResizeObserver(() => { this.fit(); this.paint(); }); this.watch.observe(this.box); this.watch.observe(this.tl); addEventListener('resize', () => { this.fit(); this.paint(); }, on);
     document.addEventListener('keydown', (e) => this.key(e), on);
+    // 선수 장비 카드: 넓은 화면은 왼쪽 팀 목록 아래 빈 칸, 폰은 지도 위
+    const place = () => (WIDE.matches ? this.left.append(this.card) : this.filmBox.before(this.card)); place(); WIDE.addEventListener('change', place, on);
     view = this; stop = () => { view = null; this.live.abort(); this.watch.disconnect(); cancelAnimationFrame(this.raf); this.film?.close(); stop = () => {}; };
     const tube = localStorage.getItem(`tube:${m.id}`); if (tube) this.openTube(tube);
     if (m.mapFile) { this.img = new Image(); this.img.onload = () => this.paint(); this.img.src = `maps/${m.mapFile}.webp`; }
@@ -253,17 +272,25 @@ class View {
     const tool = (k, text) => h('button.btn', { 'data-tool': k, 'aria-pressed': false, onclick: () => this.setTool(k) }, text);
     this.cv = h('canvas', { 'aria-label': '매치 지도' }); this.tl = h('canvas', { role: 'slider', tabindex: 0, 'aria-label': '매치 시간' });
     this.box = h('.map', {}, this.cv);
-    this.tools = h('.tools', {}, toggle('name', '이름'), toggle('trail', '동선'), toggle('route', '전체 경로', () => this.wide()), toggle('shot', '사격'), toggle('nade', '투척'), toggle('dead', '사망'), (this.followBtn = h('button.btn', { 'aria-pressed': false, onclick: () => this.setFollow(!this.follow) }, '팀 고정')), tool('pen', '그리기'), (this.wipe = h('button.btn', { hidden: true, onclick: () => { this.draw = []; this.wipe.hidden = true; this.paint(); } }, '그림 지우기')), tool('rule', '거리'), fullButton(), gear());
-    this.card = h('.card', { hidden: true }); this.filmBox = h('.film', { hidden: true }); this.vs = h('.vs');
+    this.tools = h('.tools', {}, ...LAYERS.map(([k, text]) => toggle(k, text, k === 'route' ? () => this.wide() : undefined)), (this.followBtn = h('button.btn', { 'aria-pressed': false, onclick: () => this.setFollow(!this.follow) }, '팀 고정')), tool('pen', '그리기'), (this.wipe = h('button.btn', { hidden: true, onclick: () => { this.draw = []; this.wipe.hidden = true; this.paint(); } }, '그림 지우기')), tool('rule', '거리'), gear());
+    this.card = h('.card', { hidden: true }); this.filmBox = h('.film', { hidden: true }); this.filmBar = this.filmGrip(); this.vs = h('.vs');
     this.teamsEl = h('.teams'); this.squad = h('.squad'); this.pane = h('.pane'); this.tabs = h('.tabs', { role: 'tablist' });
     const more = h('button.more-teams', { 'aria-expanded': false, onclick: () => { const on = this.left.classList.toggle('all'); more.setAttribute('aria-expanded', on); more.textContent = on ? '접기' : `${m.teams.length}팀 모두 보기`; } }, `${m.teams.length}팀 모두 보기`);
-    this.left = h('.left', {}, h('header.event', {}, SAVED && !DESK.home ? h('button.back', { onclick: () => DESK.open() }, '열기') : h('a.back', SAVED ? { href: '#', onclick: (e) => { e.preventDefault(); DESK.home(); } } : { href: listHref() }, h('b', { 'aria-hidden': 'true' }, '‹'), '목록'), h('div', {}, h('small', {}, `${MODES[m.mode] ?? m.mode} ${TYPES[m.type] ?? ''} · ${new Date(m.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`), h('h1', {}, m.mapName), !DESK && h('button.save', { onclick: (e) => this.save(e.currentTarget) }, '다운로드'))),
+    this.left = h('.left', {}, h('header.event', {}, SAVED && !DESK.home ? h('button.back', { onclick: () => DESK.open() }, '열기') : h('a.back', SAVED ? { href: '#', onclick: (e) => { e.preventDefault(); DESK.home(); } } : { href: listHref() }, h('b', { 'aria-hidden': 'true' }, '‹'), '목록'), h('div', {}, h('small', {}, `${MODES[m.mode] ?? m.mode} ${TYPES[m.type] ?? ''} · ${new Date(m.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`), h('h1', {}, m.mapName), !DESK && h('button.save', { onclick: (e) => this.save(e.currentTarget) }, '다운로드'), h('button.save.share', { title: '지금 장면을 디스코드 #배그전적에', onclick: () => this.share() }, '공유'))),
       h('.thead', {}, ['#', '팀', '생존', '점수', '킬', '어시', '기절'].map((x) => h('span', {}, x))), this.teamsEl, m.teams.length > 8 && more);
     this.clock = h('b'); this.phase = h('span.phase'); this.liveTeams = h('b'); this.livePlayers = h('b'); this.playBtn = h('button.btn.main', { title: 'Space 재생, ←→ 5초(Shift 30초), N/P 다음·이전 장면', onclick: () => this.play(!this.playing), 'aria-label': '재생' }, '재생');
     this.rateBtn = h('button.btn', { 'aria-label': '재생 속도', onclick: () => { this.setRate(this.rate * 2 > (this.film?.v.max ?? 16) ? 1 : this.rate * 2); this.syncFilm(); } }, `${this.rate}배`);
     this.foot = h('footer.time', {}, h('.play', {}, (this.now = h('output')), this.playBtn, this.rateBtn), this.tl);
     app.replaceChildren(h('.game-view', {}, this.box, this.left, this.vs, h('.clk', {}, this.phase, h('span', {}, '시간 ', this.clock), h('span', {}, '남은 팀 ', this.liveTeams), h('span', {}, '남은 인원 ', this.livePlayers)), (this.aside = h('aside.side', {}, this.tabs, this.pane)), this.card, this.filmBox, this.tools, this.squad, this.foot));
     this.pointer();
+  }
+  // 보고 있는 팀과 장면을 디스코드 전적 채널에. 앱에는 로그인이 없어 브라우저에서 이어서 한다
+  async share() {
+    const { m } = this, at = Math.max(0, Math.round(this.t / 10)), whose = m.players.find((p) => p.t === this.team && p.a.startsWith('account.'))?.a;
+    if (DESK) return globalThis.open(`${SITE}/#${m.id}@${at}~${whose ?? ''}~share`);
+    if (!confirm('디스코드 #배그전적에 지금 장면 공유')) return;
+    const r = await api(`share/${m.id}`, { method: 'POST', body: JSON.stringify({ at, whose }) }).catch(() => ({ failed: 0 }));
+    toast(r.failed === undefined ? '공유함' : r.failed === 429 ? '잠시 후 다시' : '공유 실패');
   }
   // PC 앱으로 여는 판 파일. 이 화면에서 본 것(습관·티어·클랜)도 담는다
   async save(btn) {
@@ -301,6 +328,7 @@ class View {
     if (e.key === 'f' && document.fullscreenEnabled) return full();
     if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); this.play(!this.playing); }
     else if (e.key === 'ArrowLeft') this.seek(this.t - step); else if (e.key === 'ArrowRight') this.seek(this.t + step);
+    else if ((e.key === '[' || e.key === ']' || e.key === '{' || e.key === '}') && this.film) this.nudge((e.key === '[' || e.key === '{' ? -1 : 1) * (e.shiftKey ? 10 : 1));
     else if (e.key === 'n' || e.key === 'p') { const l = this.mom.flatMap((x) => [x, ...(x.log ?? [])]).sort((a, b) => a.t - b.t).filter((x) => (e.key === 'n' ? x.t > this.t + 31 : x.t < this.t - 1)), x = e.key === 'n' ? l[0] : l.at(-1); if (x) this.seek(x.t - 30); }
   }
   paint(all) {
@@ -328,7 +356,7 @@ class View {
   fit() {
     // 1920×1080에서 보던 배치를 창 크기에 맞춰 통째로 줄이고 설정의 배율을 곱한다. 패널이 서로 겹칠 만큼은 키우지 않는다. 앱에서는 보기 > 확대가 먹도록 창의 바깥 크기로 잰다
     const [W, H] = DESK ? [outerWidth, outerHeight] : [innerWidth, innerHeight]; this.scale = innerWidth > 760 ? Math.min(innerWidth / 1000, innerHeight / 620, Math.max(0.68, Math.min(1, W / 1920, H / 1080)) * ui()) : 1;
-    this.cv.closest('.game-view').style.setProperty('--z', this.scale);
+    this.cv.closest('.game-view').style.setProperty('--z', this.scale); if (this.film) this.placeFilm(); // 배율이 바뀐 뒤에 영상 창 자리를 다시 잡는다
     const d = this.dpr = (devicePixelRatio || 1) * this.scale;
     for (const c of [this.cv, this.tl]) { const w = Math.round(c.clientWidth * d), hh = Math.round(c.clientHeight * d); if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; } }
     this.cam ??= { x: this.m.size / 2, y: this.m.size / 2, z: 0.05 };
@@ -678,11 +706,37 @@ class View {
       s.filter((x) => x.hits).map((x) => { const top = Math.max(1, ...x.ranges.map((r) => r.dmg)); return [h('h3', {}, m.name(x.i)), h('table', {}, h('tr', {}, ['무기', '발사', '명중', '딜량', '기절'].map((k) => h('th', {}, k))), x.guns.filter((g) => g.shots || g.hits).map((g) => h('tr', {}, [g.name, g.shots, g.hits, Math.round(g.dmg), g.knocks].map((v) => h('td', {}, v))))), h('table', {}, x.ranges.map((r) => h('tr', {}, h('td', {}, r.label), h('td', { style: 'width:60%' }, h('.bar', {}, h('i', { style: `width:${r.dmg / top * 100}%` }))), h('td', {}, r.dmg))))]; })];
   }
   // ── 영상: 유튜브 링크나 내 컴퓨터의 파일(열기만 하고 올리지 않는다) ──
+  // 싱크는 세 가지: 킬로그가 뜬 순간에 영상을 멈추고 그 사건 고르기 / 지금 장면끼리 맞추기 / 맞추기 모드에서 지도만 따로 옮기기
   video() {
-    const f = this.film, url = h('input', { type: 'url', name: 'tube', placeholder: '유튜브 링크', 'aria-label': '유튜브 링크', autocomplete: 'off' }), save = () => localStorage.setItem(f.key, f.offset);
-    return [h('form.link', { onsubmit: (e) => { e.preventDefault(); this.openTube(url.value); } }, url, h('button.btn', {}, '열기')),
-      h('input', { type: 'file', accept: 'video/*', 'aria-label': '영상 파일', onchange: (e) => this.openFile(e.target.files[0]) }),
-      f && [h('br'), h('br'), h('button.btn.main', { onclick: () => { f.offset = this.t - f.v.currentTime * 10; save(); if (f.v.max < this.rate) this.setRate(f.v.max); this.side(); toast('싱크 완료'); } }, '영상과 지도를 같은 장면에 두고 싱크'), ' ', h('button.btn', { onclick: () => this.closeFilm() }, '영상 닫기'), h('br'), h('br'), h('p.dim', {}, f.offset === null ? '싱크 안 됨' : '싱크 조절'), f.offset !== null && h('div', {}, [-10, -1, 1, 10].map((x) => [h('button.btn', { onclick: () => { f.offset += x; save(); this.syncFilm(true); } }, `${x > 0 ? '+' : ''}${x / 10}초`), ' ']))]];
+    const f = this.film, url = h('input', { type: 'url', name: 'tube', placeholder: '유튜브 링크', 'aria-label': '유튜브 링크', autocomplete: 'off' });
+    const open = [h('form.link', { onsubmit: (e) => { e.preventDefault(); this.openTube(url.value); } }, url, h('button.btn', {}, '열기')),
+      h('input', { type: 'file', accept: 'video/*', 'aria-label': '영상 파일', onchange: (e) => this.openFile(e.target.files[0]) })];
+    if (!f) return open;
+    const { m } = this, mine = new Set(this.mates), who = (i) => m.name(i);
+    const feed = [...m.knocks.filter((k) => mine.has(k[1]) || mine.has(k[2])).map((k) => ({ t: k[0], good: mine.has(k[1]) && !mine.has(k[2]) ? 1 : -1, text: `${k[1] >= 0 ? who(k[1]) : '?'} → ${who(k[2])}`, sub: '기절' })),
+      ...m.kills.filter((k) => mine.has(k[1]) || mine.has(k[3])).map((k) => ({ t: k[0], good: mine.has(k[1]) && !mine.has(k[3]) ? 1 : -1, text: `${k[1] >= 0 ? who(k[1]) : '?'} → ${who(k[3])}`, sub: '킬' }))].sort((a, b) => a.t - b.t);
+    if (f.adjust) return [h('p', {}, h('b', {}, '맞추기 모드'), ' · 영상과 지도가 따로 움직임'), h('p.dim', {}, '영상은 그대로 두고 지도 시간 막대나 ←→(Shift는 크게)로 같은 장면을 찾은 뒤 고정하세요.'), h('br'),
+      h('button.btn.main', { onclick: () => this.endAdjust(true) }, '이 장면으로 고정'), ' ', h('button.btn', { onclick: () => this.endAdjust(false) }, '취소')];
+    return [open, h('br'), h('br'), h('button.btn', { onclick: () => this.closeFilm() }, '영상 닫기'),
+      h('h3', {}, f.offset === null ? '싱크 안 됨' : '싱크됨'),
+      h('p.dim', {}, '영상을 킬로그가 뜬 순간에 멈추고, 아래에서 그 사건을 누르면 맞춰집니다.'),
+      h('.feed', {}, feed.map((x) => this.row(x.t, x.good, x.text, x.sub, () => this.setOffset(x.t - f.v.currentTime * 10, x.t))), !feed.length && h('p', {}, '우리 팀 킬·기절 없음')),
+      h('br'), h('button.btn', { onclick: () => this.setOffset(this.t - f.v.currentTime * 10, this.t) }, '지금 화면끼리 맞추기'), ' ', h('button.btn', { onclick: () => this.startAdjust() }, '맞추기 모드'),
+      f.offset !== null && [h('p.dim', { style: 'margin-top:12px' }, '미세 조정 ( [ ] 키 0.1초, Shift는 1초 )'), h('div', {}, [-10, -1, 1, 10].map((x) => [h('button.btn', { onclick: () => this.nudge(x) }, `${x > 0 ? '+' : ''}${x / 10}초`), ' ']))]];
+  }
+  setOffset(o, at) {
+    const f = this.film; f.offset = Math.round(o); localStorage.setItem(f.key, f.offset);
+    if (f.v.max < this.rate) this.setRate(f.v.max);
+    if (at !== undefined) this.seek(at, true);
+    this.side(); toast('싱크 완료');
+  }
+  nudge(x) { const f = this.film; if (!f || f.offset === null) return; f.offset += x; localStorage.setItem(f.key, f.offset); this.syncFilm(true); this.side(); toast(`지도 ${x > 0 ? '+' : ''}${x / 10}초`); }
+  // 맞추는 동안에는 싱크를 풀어 둔다(영상과 지도가 서로를 옮기지 않게)
+  startAdjust() { const f = this.film; this.play(false); f.v.pause(); f.adjust = { was: f.offset }; f.offset = null; this.side(); }
+  endAdjust(keep) {
+    const f = this.film; if (!f?.adjust) return; const { was } = f.adjust; f.adjust = null;
+    if (keep) return this.setOffset(this.t - f.v.currentTime * 10);
+    f.offset = was; this.syncFilm(true); this.side();
   }
   openTube(link) {
     const at = tubeId(link);
@@ -700,12 +754,40 @@ class View {
   openFilm(v, el, key, close, bad) {
     this.closeFilm();
     const saved = localStorage.getItem(key), f = this.film = { v, key, close, offset: saved === null ? null : Number(saved) }, on = (k, fn) => v.addEventListener(k, () => { if (this.film === f) fn(); });
-    this.filmBox.replaceChildren(el); this.filmBox.hidden = false; if (f.offset !== null && v.max < this.rate) this.setRate(v.max);
+    this.filmBox.replaceChildren(this.filmBar, el, this.filmSize); this.filmBox.hidden = false; this.placeFilm(); if (f.offset !== null && v.max < this.rate) this.setRate(v.max);
     on('error', () => toast(bad));
     // 영상 쪽 조작도 지도에 반영한다
     on('seeked', () => { if (f.offset !== null && !this.playing) this.seek(v.currentTime * 10 + f.offset, true); });
     on('play', () => { if (f.offset !== null && !this.playing) { this.setRate(1); this.play(true); } }); on('pause', () => { if (f.offset !== null && this.playing && !v.ended) this.play(false); });
-    on('loadedmetadata', () => this.syncFilm(true)); this.side();
+    on('loadedmetadata', () => { this.syncFilm(true); this.placeFilm(this.filmPos ?? undefined); }); this.side();
+  }
+  // 영상 창: 위 막대를 끌면 옮기고, 모서리를 끌면 크기를 바꾼다. 자리는 판이 바뀌어도 그대로 둔다
+  filmGrip() {
+    const box = this.filmBox, drag = (el, move) => el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button') || matchMedia('(max-width: 760px)').matches) return;
+      e.preventDefault(); el.setPointerCapture(e.pointerId); const r = box.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+      box.classList.add('moving');
+      el.onpointermove = (ev) => { move(r, ev.clientX - x0, ev.clientY - y0); };
+      el.onpointerup = el.onpointercancel = () => { el.onpointermove = el.onpointerup = el.onpointercancel = null; box.classList.remove('moving'); localStorage.setItem('filmPos', JSON.stringify(this.filmPos)); };
+    });
+    const bar = h('.film-bar', { title: '끌어서 옮기기, 두 번 눌러 처음 자리로', ondblclick: () => { localStorage.removeItem('filmPos'); this.placeFilm(); } }, h('span', {}, '⠿ 영상'), h('button', { 'aria-label': '영상 닫기', title: '영상 닫기', onclick: () => this.closeFilm() }, '✕'));
+    this.filmSize = h('.film-size', { title: '끌어서 크기 바꾸기' });
+    drag(bar, (r, dx, dy) => this.placeFilm({ x: r.left + dx, y: r.top + dy, w: r.width }));
+    drag(this.filmSize, (r, dx) => this.placeFilm({ x: r.left, y: r.top, w: r.width + dx }));
+    return bar;
+  }
+  // 저장한 자리가 없으면 원래처럼 지도 오른쪽 아래. 화면 밖으로는 못 나가게 한다
+  placeFilm(p) {
+    const box = this.filmBox, s = box.style;
+    if (!p) { try { p = JSON.parse(localStorage.getItem('filmPos')); } catch { p = null; } }
+    if (!p || matchMedia('(max-width: 760px)').matches) { this.filmPos = null; s.position = s.left = s.top = s.width = ''; return; }
+    // 자리는 화면 픽셀로 저장하고, 화면 배율(--z)이 걸린 안쪽 단위로 바꿔 넣는다
+    const z = this.scale || 1, w = Math.round(Math.max(240, Math.min(p.w, innerWidth - 16))), x = Math.round(Math.max(0, Math.min(p.x, innerWidth - w)));
+    Object.assign(s, { position: 'fixed', width: `${w / z}px` });
+    // 넓이를 먼저 넣고 바뀐 높이로 세로 자리를 맞춘다
+    const hh = Math.min(box.offsetHeight * z, innerHeight), y = Math.round(Math.max(0, Math.min(p.y, innerHeight - hh)));
+    this.filmPos = { x, y, w };
+    Object.assign(s, { left: `${x / z}px`, top: `${y / z}px` });
   }
   closeFilm() { if (!this.film) return; this.film.close(); this.film = null; this.filmBox.replaceChildren(); this.filmBox.hidden = true; localStorage.removeItem(`tube:${this.m.id}`); this.side(); }
   syncFilm(jump) {
@@ -718,15 +800,16 @@ class View {
 
 async function route() {
   stop();
-  const [id, at] = SAVED ? [SAVED.id] : location.hash.slice(1).split('@');
-  if (FIND) return id === 'p' || !id ? finder() : id.startsWith('p/') ? player(decodeURIComponent(id.slice(2))) : open(id, at === undefined ? undefined : Number(at) * 10);
+  const [spot, whose, share] = location.hash.slice(1).split('~'), [id, at] = SAVED ? [SAVED.id] : spot.split('@'); // 판@초~계정~share
+  if (FIND) return id === 'p' || !id ? finder() : id.startsWith('p/') ? player(decodeURIComponent(id.slice(2))) : open(id, at === undefined ? undefined : Number(at) * 10, whose);
   if (DESK && !SAVED) return app.replaceChildren(h('.gate', {}, h('h1', {}, '배그 복기'), h('button.btn.main', { onclick: () => DESK.open() }, '파일 열기')));
   if (id === 'expired') return gate();
   try {
     me ??= await api('me');
     const back = localStorage.back; localStorage.removeItem('back');
     if (!id && back) return location.replace(back);
-    if (id === 'rp') await rpPage(); else if (id) await open(id, at === undefined ? undefined : Number(at) * 10); else await list();
+    if (share) history.replaceState(null, '', `#${spot}${whose && `~${whose}`}`); // 새로고침하면 다시 묻지 않게
+    if (id === 'rp') await rpPage(); else if (id) await open(id, at === undefined ? undefined : Number(at) * 10, whose, share); else await list();
   }
   catch (e) { if (e.message !== 'login') { console.error(e); app.replaceChildren(h('.gate', {}, h('h1', {}, '불러오기 실패'), h('p', {}, '새로고침 후에도 같으면 디스코드 건의하기'))); } }
 }

@@ -36,6 +36,14 @@
         "role": "Viewer"
       }
     ],
+    "protocols": [
+      {
+        "name": "배그 복기",
+        "schemes": [
+          "bokgi"
+        ]
+      }
+    ],
     "electronLanguages": [
       "ko",
       "en",
