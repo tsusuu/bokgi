@@ -140,6 +140,9 @@ tr[data-go] { cursor: pointer; } tr[data-go]:hover td { background: var(--raise)
 .heat button.guess { opacity: .55; } .heat button[aria-pressed=true] { outline: 2px solid var(--ours); opacity: 1; }
 .rpline svg { width: 100%; height: auto; display: block; } .rpline text { fill: var(--dim); font-size: 12px; } .rpline .rule { stroke: var(--line); stroke-width: .6; } .rpline .zero { stroke: var(--dim); stroke-width: 1; } .rpline .tier { stroke: var(--line); stroke-dasharray: 3 3; }
 .rpline polyline { fill: none; stroke-width: 2.5; } .rpline polyline.up { stroke: var(--good); } .rpline polyline.down { stroke: var(--foe); } .rpline circle { opacity: .75; } .rpline circle.up { fill: var(--good); } .rpline circle.down { fill: var(--foe); } .rpline .now { stroke: var(--ours); stroke-width: 1.5; }
+/* 3D 예상도 */
+.cube { display: block; width: 100%; height: auto; margin-top: 8px; cursor: grab; touch-action: pan-y; } .cube:active { cursor: grabbing; }
+.read { display: flex; justify-content: center; align-items: baseline; gap: 14px; font-size: 16px; } .read b { font-size: 28px; }
 .rpgrid { border-collapse: collapse; width: 100%; max-width: 720px; }
 .rpgrid th, .rpgrid td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .rpgrid thead th { color: var(--dim); font-weight: 500; font-size: 14px; } .rpgrid tbody th { text-align: left; font-weight: 600; }
