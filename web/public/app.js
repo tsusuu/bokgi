@@ -10,8 +10,12 @@ const C = { ours: '#ffd23f', foe: '#ff8163', blue: '#69b1ff', ink: '#edf2ee', di
 // 적 팀 색(등수 순). 팀이 더 많으면 돌려쓰고, 번호로 구분한다. 노랑은 보고 있는 팀, 파랑은 자기장이라 비워 둔다
 const TEAMS = ['#ff6b5e', '#4fd9f0', '#7ee35a', '#ff9ff3', '#ff9a3c', '#b79bff', '#2fd6b0', '#ff5fa8', '#e4e8e6', '#d98a5b', '#a6c34c', '#d46bff', '#8fa9c4', '#f2b8a0', '#5fb878'];
 const SMOKE = 400; // 연막 지속 40초(배그 관전 화면 기준)
-// 아이템 그림. 그림이 없는 새 아이템이면 이름 첫 글자들만
-const icon = (x) => (missing.has(x.id) ? h('i', {}, x.name.slice(0, 2)) : h('img', { src: `icons/${x.id}.webp`, alt: '', 'data-n': x.name.slice(0, 2), onerror: ({ target: o }) => { missing.add(o.src.match(/([^/]+)\.webp$/)[1]); o.replaceWith(h('i', {}, o.dataset.n)); } }));
+// 아이템 그림. 총마다 따로 나온 부착물(RPD 전용 4배율 등)은 같은 종류 그림을 쓰고, 그것도 없는 새 아이템이면 이름 글자로
+const LIKE = [[/Upper_ACOG/, 'Item_Attach_Weapon_Upper_ACOG_01_C'], [/Upper_DotSight/, 'Item_Attach_Weapon_Upper_DotSight_01_C'], [/Upper_Holosight/, 'Item_Attach_Weapon_Upper_Holosight_C'], [/Upper_Aimpoint/, 'Item_Attach_Weapon_Upper_Aimpoint_C'], [/Upper_Scope3x/, 'Item_Attach_Weapon_Upper_Scope3x_C'], [/Upper_Scope6x/, 'Item_Attach_Weapon_Upper_Scope6x_C'], [/Upper_CQBSS/, 'Item_Attach_Weapon_Upper_CQBSS_C'], [/Upper_PM2/, 'Item_Attach_Weapon_Upper_PM2_01_C'],
+  [/Muzzle_Suppressor/, 'Item_Attach_Weapon_Muzzle_Suppressor_Large_C'], [/Muzzle_Compensator/, 'Item_Attach_Weapon_Muzzle_Compensator_Large_C'], [/Muzzle_FlashHider/, 'Item_Attach_Weapon_Muzzle_FlashHider_Large_C'], [/Lower_AngledForeGrip/, 'Item_Attach_Weapon_Lower_AngledForeGrip_C'], [/Lower_LightweightForeGrip/, 'Item_Attach_Weapon_Lower_LightweightForeGrip_C'], [/Lower_Foregrip/, 'Item_Attach_Weapon_Lower_Foregrip_C'], [/Lower_HalfGrip/, 'Item_Attach_Weapon_Lower_HalfGrip_C'], [/Lower_ThumbGrip/, 'Item_Attach_Weapon_Lower_ThumbGrip_C'], [/Lower_LaserPointer/, 'Item_Attach_Weapon_Lower_LaserPointer_C'],
+  [/Magazine_ExtendedQuickDraw/, 'Item_Attach_Weapon_Magazine_ExtendedQuickDraw_Large_C'], [/Magazine_Extended/, 'Item_Attach_Weapon_Magazine_Extended_Large_C'], [/Magazine_QuickDraw/, 'Item_Attach_Weapon_Magazine_QuickDraw_Large_C'], [/Stock_AR_Composite/, 'Item_Attach_Weapon_Stock_AR_Composite_C']];
+const pic = (id) => (missing.has(id) ? LIKE.find(([re]) => re.test(id))?.[1] : id);
+const icon = (x) => { const id = pic(x.id); return !id || missing.has(id) ? h('i.word', {}, x.name) : h('img', { src: `icons/${id}.webp`, alt: '', 'data-id': x.id, 'data-n': x.name, onerror: ({ target: o }) => { missing.add(o.src.match(/([^/]+)\.webp$/)[1]); o.replaceWith(icon({ id: o.dataset.id, name: o.dataset.n })); } }); }; // 화면을 다시 그리면 img를 재사용하므로 onerror는 그때의 속성으로 판단한다
 const missing = new Set();
 // 탈것 그림 [팀 색으로 칠할 몸통, 어둡게 칠할 창·바퀴]
 const dot = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
@@ -57,7 +61,7 @@ async function api(path, opt) {
 }
 const km = (v) => `${(v / 1000).toFixed(1)}km`, counts = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => (n > 1 ? `${k} ${n}` : k)).join(', ');
 // 탈락 연출의 글자가 켜지는 차례(1/100초)
-const BLINK = [8, 26, 14, 20, 30, 10, 32, 18, 24, 12], calm = matchMedia('(prefers-reduced-motion: reduce)');
+const BLINK = [8, 26, 14, 20, 30, 10, 32, 18, 24, 12], calm = matchMedia('(prefers-reduced-motion: reduce)'), WIDE = matchMedia('(min-width: 761px)');
 const m1 = (v) => `${Math.round(v)}m`, sec = (v) => `${Math.round(v)}초`, pct = (a, b) => (b ? `${Math.round(a / b * 100)}%` : '-');
 const ago = (t) => new Date(t).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
 let me = null, view = null, stop = () => {};
@@ -216,6 +220,8 @@ class View {
     const on = { signal: this.live.signal };
     this.watch = new ResizeObserver(() => { this.fit(); this.paint(); }); this.watch.observe(this.box); this.watch.observe(this.tl); addEventListener('resize', () => { this.fit(); this.paint(); }, on);
     document.addEventListener('keydown', (e) => this.key(e), on);
+    // 선수 장비 카드: 넓은 화면은 왼쪽 팀 목록 아래 빈 칸, 폰은 지도 위
+    const place = () => (WIDE.matches ? this.left.append(this.card) : this.filmBox.before(this.card)); place(); WIDE.addEventListener('change', place, on);
     view = this; stop = () => { view = null; this.live.abort(); this.watch.disconnect(); cancelAnimationFrame(this.raf); this.film?.close(); stop = () => {}; };
     const tube = localStorage.getItem(`tube:${m.id}`); if (tube) this.openTube(tube);
     if (m.mapFile) { this.img = new Image(); this.img.onload = () => this.paint(); this.img.src = `maps/${m.mapFile}.webp`; }
