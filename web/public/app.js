@@ -270,23 +270,30 @@ function surface({ value, top, picked, pick, show }) {
     return out;
   }
   function paint() {
-    const big = Math.min(2, Math.max(1, W / (el.clientWidth || W))), me = picked(); g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H); g.lineJoin = g.lineCap = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const big = Math.min(1.45, Math.max(1, W / (el.clientWidth || W))), me = picked(); g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H); g.lineJoin = g.lineCap = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle';
     const box = [-1.05, 1.05].flatMap((x) => [-TALL, TALL].flatMap((y) => [-1.5, 1.5].map((z) => view([x, y, z])))), xs = box.map((p) => p[0]), ys = box.map((p) => p[1]), [l, r, d, t] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    zoom = Math.min((W - 150 * big) / (r - l), (H - 84 * big) / (t - d)); mid = [(l + r) / 2, (d + t) / 2 - 12 * big / zoom]; // 어느 쪽으로 돌려도 축 이름까지 들어오게
-    const nr = Math.cos(yaw) > 0 ? 16 : 1, nk = Math.sin(yaw) > 0 ? K : 0, fr = 17 - nr, fk = K - nk, sk = nk ? 1 : -1, sr = nr > 1 ? 1 : -1, marks = [...Array(Math.floor(top / 20) * 2 + 1).keys()].map((i) => (i - Math.floor(top / 20)) * 20);
+    zoom = Math.min((W - 150 * big) / (r - l), (H - 136 * big) / (t - d)); mid = [(l + r) / 2, (d + t) / 2 - 10 * big / zoom]; // 어느 쪽으로 돌려도 축 이름까지 들어오게
+    const nr = Math.cos(yaw) > 0 ? 16 : 1, nk = Math.sin(yaw) > 0 ? K : 0, fr = 17 - nr, fk = K - nk, marks = [...Array(Math.floor(top / 20) * 2 + 1).keys()].map((i) => (i - Math.floor(top / 20)) * 20);
     const trace = (...p) => { g.beginPath(); p.forEach((q) => g.lineTo(q[0], q[1])); };
     trace(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => flat([a * 1.13, -TALL, b * 1.58]))); g.closePath(); g.shadowColor = 'rgb(0 0 0 / .45)'; g.shadowBlur = 60; g.shadowOffsetY = 28; g.fillStyle = '#223338'; g.fill(); g.shadowColor = 'transparent';
     g.lineWidth = 1; for (const v of marks) { g.strokeStyle = v ? 'rgb(163 183 181 / .16)' : 'rgb(163 183 181 / .5)'; trace(at(nr, fk, v), at(fr, fk, v), at(fr, nk, v)); g.stroke(); }
     const a = Math.cos(yaw), s = Math.sin(yaw);
     if (gpu) { gpu.draw(W * D, H * D, [a, s, Math.cos(pitch), Math.sin(pitch)], [mid[0], mid[1], zoom * 2 / W, zoom * 2 / H], [EYE, TALL, top]); g.drawImage(gpu.el, 0, 0, W, H); }
-    const type = (size, bold) => { g.font = `${bold ? 700 : 500} ${size * big}px 'Pretendard Variable', sans-serif`; }, word = (q, dx, dy, dz, text, name) => { const [x, y, z] = spot(...q), p = flat([x + dx * big, y + dy * big, z + dz * big]); type(name ? 14 : 13, name); g.fillStyle = name ? C.ink : C.dim; g.fillText(text, p[0], p[1]); };
-    for (const x of [1, 4, 8, 12, 16]) word([x, nk, -top], sk * 0.22, 0, 0, `${x}등`); word([8.5, nk, -top], sk * 0.47, 0, 0, '등수', 1);
-    for (let k = 0; k <= K; k++) word([nr, k, -top], 0, 0, sr * 0.22, upTo(k, K, '')); word([nr, K / 2, -top], 0, 0, sr * 0.45, '킬', 1);
+    const type = (size, bold) => { g.font = `${bold ? 700 : 500} ${size * big}px 'Pretendard Variable', sans-serif`; }, foot = at(8.5, K / 2, -top);
+    const axis = (p, q, name, ticks) => { // 바닥 모서리의 화면 바깥쪽에, 앞으로 기운 지형까지 피해서 적는다
+      const [a, b] = [at(...p, -top), at(...q, -top)], m = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let n = [(a[1] - b[1]) / m, (b[0] - a[0]) / m]; if ((a[0] - foot[0]) * n[0] + (a[1] - foot[1]) * n[1] < 0) n = [-n[0], -n[1]];
+      const lean = Math.max(0, ...ticks.map(([r, k]) => { const t = at(r, k, drawn(r, k)); return (t[0] - a[0]) * n[0] + (t[1] - a[1]) * n[1]; })), put = (r, k, text, gap) => { const c = at(r, k, -top), far = lean + gap * big; g.fillText(text, c[0] + n[0] * far, c[1] + n[1] * far); };
+      type(13); g.fillStyle = C.dim; for (const [r, k, text] of ticks) put(r, k, text, 32); type(14, 1); g.fillStyle = C.ink; put((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, name, 62);
+    };
+    axis([1, nk], [16, nk], '등수', [1, 4, 8, 12, 16].map((x) => [x, nk, `${x}등`])); axis([nr, 0], [nr, K], '킬', [...Array(K + 1).keys()].map((k) => [nr, k, upTo(k, K, '')]));
     const left = at(nr, fk, 0)[0] < at(fr, nk, 0)[0] ? [nr, fk] : [fr, nk], tick = (v) => { const p = at(...left, v); return [p[0] - 24 * big, p[1]]; }; // 등락 눈금은 왼쪽 모서리
     type(13); g.fillStyle = C.dim; for (const v of marks) if (v > -top) g.fillText(signed(v), ...tick(v)); type(14, 1); g.fillStyle = C.ink; const [tx, ty] = tick(top); g.fillText('등락', tx, ty - 22 * big);
+    const hidden = (r, k) => { // 눈 쪽으로 가는 길에 더 높은 지형이 있는지
+      const [x, y, z] = spot(r, k, drawn(r, k)); for (let t = 0.08; t < 3.6; t += 0.04) { const i = ((z + t * a * Math.cos(pitch)) / 3 + 0.5) * NR, j = ((x + t * s * Math.cos(pitch)) / 2.1 + 0.5) * NK; if (i < 0 || j < 0 || i > NR || j > NK) return false; if (now[id(Math.round(i), Math.round(j))] / top * TALL > y + t * Math.sin(pitch) + 0.02) return true; } return false;
+    };
     const pin = ([r, k], text, on) => { // 지형에 꽂은 핀과 값
-      const [x, y] = at(r, k, drawn(r, k)), v = Math.round(value(r, k, me[2])), tip = y - 34 * big; g.strokeStyle = C.ink; g.lineWidth = 2 * big; trace([x, y], [x, tip]); g.stroke(); g.beginPath(); g.arc(x, y, 4.5 * big, 0, 7); g.fillStyle = on ? C.ours : C.ink; g.fill(); g.strokeStyle = '#1b292d'; g.lineWidth = 1.5 * big; g.stroke();
-      type(15, 1); const say = `${text}${signed(v)}`, w = g.measureText(say).width + 20 * big, high = 28 * big; g.beginPath(); g.roundRect(Math.min(W - w - 2, Math.max(2, x - w / 2)), tip - high, w, high, high / 2); g.fillStyle = on ? C.ours : C.ink; g.fill(); g.fillStyle = '#1d2420'; g.fillText(say, Math.min(W - w / 2 - 2, Math.max(w / 2 + 2, x)), tip - high / 2 + 1);
+      const [x, y] = at(r, k, drawn(r, k)), v = Math.round(value(r, k, me[2])), tip = y - 34 * big; g.globalAlpha = hidden(r, k) ? 0.45 : 1; g.strokeStyle = C.ink; g.lineWidth = 2 * big; trace([x, y], [x, tip]); g.stroke(); g.beginPath(); g.arc(x, y, 4.5 * big, 0, 7); g.fillStyle = on ? C.ours : C.ink; g.fill(); g.strokeStyle = '#1b292d'; g.lineWidth = 1.5 * big; g.stroke();
+      type(15, 1); const say = `${text}${signed(v)}`, w = g.measureText(say).width + 20 * big, high = 28 * big; g.beginPath(); g.roundRect(Math.min(W - w - 2, Math.max(2, x - w / 2)), tip - high, w, high, high / 2); g.fillStyle = on ? C.ours : C.ink; g.fill(); g.fillStyle = '#1d2420'; g.fillText(say, Math.min(W - w / 2 - 2, Math.max(w / 2 + 2, x)), tip - high / 2 + 1); g.globalAlpha = 1;
     };
     pin(me, '', true); if (over && String(over) !== String(me)) pin(over, `${over[0]}등 ${upTo(over[1], K, '킬')} `, false);
     if (!gpu) { type(15); g.fillStyle = C.dim; g.fillText('이 기기에서는 3D를 그릴 수 없음', W / 2, H / 2); }
