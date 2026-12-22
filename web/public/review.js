@@ -322,7 +322,7 @@ export function killers(m, team) {
 }
 
 // 총 → 탄종. 여기 없는 총(새로 나온 총, 유탄·신호탄)은 '기타 탄'
-const CALIBER = Object.fromEntries(Object.entries({ '5.56mm': 'HK416 SCAR-L M16A4 G36C QBZ95 K2 FamasG2 AUG M249 Mini14 QBU88 Mk12', '7.62mm': 'AK47 BerylM762 ACE32 Mk14 FNFal SKS Dragunov Mk47Mutant Groza Kar98k M24 Mosin DP28 RPD MG3 NagantM1895',
+const CALIBER = Object.fromEntries(Object.entries({ '5.56mm': 'HK416 SCAR-L M16A4 G36C QBZ95 K2 FAMASG2 AUG M249 Mini14 QBU88 Mk12', '7.62mm': 'AK47 BerylM762 ACE32 Mk14 FNFal SKS Dragunov Mk47Mutant Groza Kar98k M24 Mosin DP28 RPD MG3 NagantM1895',
   '9mm': 'UZI Vector MP5K MP9 JS9 BizonPP19 VSS M9 G18 vz61Skorpion', '.45 ACP': 'UMP Thompson M1911 DesertEagle Rhino Win1894', '5.7mm': 'P90', '12게이지': 'Saiga12 Winchester Berreta686 DP12 OriginS12 Sawnoff', '.300 매그넘': 'AWM', '.50 BMG': 'L6', '볼트': 'Crossbow' }).flatMap(([c, guns]) => guns.split(' ').map((g) => [g, c])));
 // 탄종마다 누가 몇 발 쐈는지. 많이 쏜 탄부터
 export function ammo(m, members) {
@@ -335,20 +335,28 @@ export function ammo(m, members) {
 }
 
 const RANGES = [[0, 50], [50, 100], [100, 200], [200, Infinity]];
+// 산탄총은 알갱이마다 피해가 적힌다. 명중은 한 발에 한 번만 세고, 알갱이 하나라도 머리면 헤드샷으로 본다
+const PELLETS = /^Weap(Saiga12|Winchester|Berreta686|DP12|OriginS12|Sawnoff)/;
+function struck(m, gun) {
+  const by = new Map();
+  for (const d of gun) { const s = m.strings[d[5]], k = PELLETS.test(s) ? `${d[0]}${s}` : d, x = by.get(k); if (!x || (m.strings[d[6]] === 'HeadShot' && m.strings[x[6]] !== 'HeadShot')) by.set(k, d); }
+  return [...by.values()];
+}
 // 한 사람의 판 전체 수치
 export function person(m, i) {
-  const hits = realDamage(m), mine = hits.filter((d) => d[1] === i), gun = mine.filter((d) => m.isGun(d)), took = hits.filter((d) => d[2] === i), shots = m.shots.filter((s) => s[1] === i), guns = new Map();
+  const hits = realDamage(m), mine = hits.filter((d) => d[1] === i), gun = mine.filter((d) => m.isGun(d)), hit = struck(m, gun), took = hits.filter((d) => d[2] === i), shots = m.shots.filter((s) => s[1] === i), guns = new Map();
   const g = (n) => { if (!guns.has(n)) guns.set(n, { name: n, shots: 0, hits: 0, dmg: 0, knocks: 0, head: 0 }); return guns.get(n); };
   for (const s of shots) g(m.names[s[2]]).shots++;
-  for (const d of gun) { const x = g(m.names[d[5]]); x.hits++; x.dmg += d[3] / 10; if (m.strings[d[6]] === 'HeadShot') x.head++; }
+  for (const d of gun) g(m.names[d[5]]).dmg += d[3] / 10;
+  for (const d of hit) { const x = g(m.names[d[5]]); x.hits++; if (m.strings[d[6]] === 'HeadShot') x.head++; }
   for (const k of m.knocks) if (k[1] === i && m.foe(i, k[2]) && /^Damage_Gun/.test(m.strings[k[3]])) g(m.names[k[4]]).knocks++;
-  const ranges = RANGES.map(([a, b]) => { const l = gun.filter((d) => { const r = hyp(m.pos(d[1], d[0]), m.pos(d[2], d[0])); return r >= a && r < b; }); return { label: b === Infinity ? `${a}m+` : `${a}~${b}m`, hits: l.length, dmg: Math.round(l.reduce((s, d) => s + d[3] / 10, 0)) }; });
+  const ranges = RANGES.map(([a, b]) => { const near = (d) => { const r = hyp(m.pos(d[1], d[0]), m.pos(d[2], d[0])); return r >= a && r < b; }, l = gun.filter(near); return { label: b === Infinity ? `${a}m+` : `${a}~${b}m`, hits: hit.filter(near).length, dmg: Math.round(l.reduce((s, d) => s + d[3] / 10, 0)) }; });
   const apart = []; let blue = 0;
   for (const [a, b] of m.lives[i]) for (let t = Math.max(a, m.landed[i]); t < b; t += 50) { const d = m.mate(i, t), p = m.pos(i, t); if (p?.st & 2) blue += 5; if (d !== null) apart.push(d); }
   apart.sort((a, b) => a - b);
   const util = mine.filter((d) => UTIL.test(m.strings[d[4]])), thrown = {};
   for (const x of m.throws) if (x[1] === i) thrown[m.names[x[2]]] = (thrown[m.names[x[2]]] ?? 0) + 1;
-  return { i, shots: shots.length, hits: gun.length, head: gun.filter((d) => m.strings[d[6]] === 'HeadShot').length, dealt: Math.round(mine.reduce((s, d) => s + d[3] / 10, 0)), taken: Math.round(took.reduce((s, d) => s + d[3] / 10, 0)), utilDmg: Math.round(util.reduce((s, d) => s + d[3] / 10, 0)), thrown, guns: [...guns.values()].sort((a, b) => b.dmg - a.dmg || b.shots - a.shots), ranges,
+  return { i, shots: shots.length, hits: hit.length, head: hit.filter((d) => m.strings[d[6]] === 'HeadShot').length, dealt: Math.round(mine.reduce((s, d) => s + d[3] / 10, 0)), taken: Math.round(took.reduce((s, d) => s + d[3] / 10, 0)), utilDmg: Math.round(util.reduce((s, d) => s + d[3] / 10, 0)), thrown, guns: [...guns.values()].sort((a, b) => b.dmg - a.dmg || b.shots - a.shots), ranges,
     mate: apart[apart.length >> 1] ?? null, apart: apart.length ? apart.filter((d) => d > 100).length / apart.length : 0, blue, downs: m.downs[i].length, heals: m.uses.filter((u) => u[1] === i && /^Item_Heal/.test(m.strings[u[2]])).length, boosts: m.uses.filter((u) => u[1] === i && /^Item_Boost/.test(m.strings[u[2]])).length };
 }
 

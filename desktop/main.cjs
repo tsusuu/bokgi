@@ -4,7 +4,7 @@ const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = 
 const WEB = app.isPackaged ? path.join(process.resourcesPath, 'web') : path.join(__dirname, '../web/public'), HOME = 'app://bokgi/index.html';
 const SITE = (!app.isPackaged && process.env.BOKGI_SITE) || 'https://pubg-review.devsworker.workers.dev';
 // 웹에서 새 화면을 받아 쓴다. 화면이 이 앱에 없는 기능을 부르게 되면 SHELL과 web/src/index.js의 SHELL을 함께 올린다
-const SHELL = 1, SCREEN = ['index.html', 'style.css', 'app.js', 'review.js', 'tube.js', 'rp.js', 'mortar.js', 'flight.js', 'tools.js', 'spots.js', 'gcoin.js', 'find.js', 'pack.js', 'stream.js', 'names.js'];
+const SHELL = 1, SCREEN = ['index.html', 'style.css', 'app.js', 'review.js', 'tube.js', 'rp.js', 'mortar.js', 'flight.js', 'tools.js', 'spots.js', 'gcoin.js', 'find.js', 'kept.js', 'stats.js', 'pack.js', 'stream.js', 'names.js'];
 // 화면이 부르는 바깥 주소. 검색은 우리 서버로, 판 기록은 배그에서 바로 받는다(키도 횟수 제한도 없다)
 const FAR = [[/^\/app\/(search|clans|level|tier\/account\.\w{1,64})$/, SITE], [/^\/pubg(\/matches\/[\w-]{1,64})$/, 'https://api.pubg.com/shards/steam'], [/^\/telemetry(\/[\w/.-]+\.json)$/, 'https://telemetry-cdn.pubg.com']];
 async function far(req, base, path) {
@@ -148,7 +148,7 @@ else {
     });
     // 유튜브는 어느 앱이 띄우는지 알려야 재생해 준다
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/embed/*'] }, (d, done) => done({ requestHeaders: { ...d.requestHeaders, Referer: 'https://com.devsworker.bokgi/' } }));
-    session.defaultSession.setPermissionRequestHandler((_, what, done) => done(what === 'fullscreen'));
+    session.defaultSession.setPermissionRequestHandler((_, what, done) => done(['fullscreen', 'clipboard-sanitized-write'].includes(what)));
     const mac = process.platform === 'darwin', up = app.isPackaged && !process.env.CI ? updates() : null;
     const look = () => { if (app.isPackaged || process.env.BOKGI_SITE) lookAgain(up); };
     app.on('browser-window-focus', look); app.on('web-contents-created', (_, c) => c.on('did-navigate-in-page', look));

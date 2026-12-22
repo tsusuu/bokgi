@@ -10,6 +10,12 @@ export function tierOf(rp) {
   return { tier: t, sub: t === '마스터' ? t : `${t} ${4 - (b - f) / 100}` };
 }
 
+// 이 성적을 이어 가면 목표까지 { n: 판 수, x: 그때 점수 }. 목표에 못 가고 멈추면 x < aim
+export function climb(model, s, aim, rank, k, a) {
+  let n = 0, x = s; while (x < aim && n < 999) { const d = model.at(x, rank, k, a); if (d <= 0) break; x += d; n++; }
+  return { n, x };
+}
+
 const avg = (l) => (l.length ? Math.round(l.reduce((n, r) => n + r.delta, 0) / l.length) : null);
 export const byRank = (rows) => RANKS.map(([, lo, hi]) => avg(rows.filter((r) => r.rank >= lo && r.rank <= hi)));
 
@@ -66,7 +72,7 @@ export const floorOf = (rp) => FLOORS.findLast(([, f]) => rp >= f) ?? FLOORS[0];
 // 평균보다 10% 넘게 좋으면 1, 나쁘면 -1
 export const versus = (v, avg, low) => { const d = (v - avg) * (low ? -1 : 1); return Math.abs(d) <= avg * 0.1 ? 0 : Math.sign(d); };
 
-// ── 자동 준비(find.js)와 첫 화면 요약의 계산 ──
+// ── 자동 새로고침(find.js)과 첫 화면 요약의 계산 ──
 // 새 판(오래된 것부터, 10판까지). list는 새 판부터 온다. 아는 판보다 앞에 있는 것만 새 판이고, tried는 받다가 실패해 다시 해 볼 판
 export function unseen(list, known, tried = new Map()) {
   const cut = list.findIndex((id) => known.includes(id));
@@ -77,4 +83,10 @@ export const dayKey = (t) => new Date(t - 6 * 3600_000).toDateString();
 export function lastDay({ rows, points }) {
   const l = rows.filter((g) => ['competitive', 'official'].includes(g.info.type) && g.info.rank).sort((a, b) => b.at - a.at), key = l.length && dayKey(l[0].at), day = l.filter((g) => dayKey(g.at) === key), kinds = day.map((g) => g.info.type), rp = points.filter((p) => dayKey(p.at) === key);
   return day.length ? { at: l[0].at, day, before: l.filter((g) => !day.includes(g) && kinds.includes(g.info.type)), rp: rp.length ? rp.reduce((n, p) => n + p.delta, 0) : null } : null;
+}
+
+// 티어 추이의 점 [{ at, rp, id? }], 오래된 것부터. log: 앱이 물을 때마다 쌓은 점수, points: 봇이 판마다 잰 점수(id가 있다). 점수가 그대로면 하나로 본다
+export function trend(log, points, mode) {
+  const all = new Map(log.map((p) => [p.at, p])); for (const { id, at, rp, mode: m } of points) if (m === mode) all.set(at, { at, rp, id });
+  return [...all.values()].sort((a, b) => a.at - b.at).filter((p, i, l) => p.id || p.rp !== l[i - 1]?.rp);
 }

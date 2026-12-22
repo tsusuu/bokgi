@@ -1,7 +1,7 @@
 // 편의기능 탭: 도구 목록과 지도. 화면 조각(h, svg 등)은 app.js가 넘겨준다
 import { SPOTS } from './spots.js';
 import { gcoinPlan, gcoinRate, PACKS, MAX_COIN } from './gcoin.js';
-import { fit, tierOf, TOP, FLOORS } from './rp.js';
+import { fit, tierOf, bandOf, climb, TOP } from './rp.js';
 import { PLACE, MAPS } from './review.js';
 import { READY, N, heights, unpack } from './mortar.js';
 import { MID, extend, jump, locate, route, FAR, KEYS, SKY, SKIES, sooner } from './flight.js';
@@ -27,7 +27,7 @@ const keysOf = (s) => (s[5] ? s[5].map((c) => `${s[0]}:${c}`) : [s[0]]);
 const left = (ms) => (ms >= DAY ? `${Math.floor(ms / DAY)}일${ms < 3 * DAY ? ` ${Math.floor(ms % DAY / HOUR)}시간` : ''}` : ms >= HOUR ? `${Math.floor(ms / HOUR)}시간` : `${Math.max(1, Math.ceil(ms / 60_000))}분`);
 const box = (k, v) => { try { return JSON.parse(localStorage[k]) ?? v; } catch { return v; } };
 
-export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav, join, again, seg, find, trouble, foes, places }) {
+export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, title, nav, join, again, seg, find, trouble, foes, places }) {
   const INK = '#111820', path = (d, fill, more = {}) => svg('path', { d, fill, ...more });
   const ride = (car, bg) => { const [, , body, glass, at, r] = CARS[car]; return [path(body, INK), path(glass, bg), ...at.map((x) => svg('circle', { cx: x, cy: 10, r, fill: INK, stroke: bg, 'stroke-width': 1 }))]; };
   // 핀 하나. 두 차가 번갈아 나오는 자리는 나란히 붙인다
@@ -84,7 +84,7 @@ export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav,
   function tool(id) {
     const [name, color, d, run] = APPS[id], body = h(id === 'event' ? '.events' : 'div'), key = (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) location.hash = 'tools'; };
     const end = run(body);
-    swap(() => { if (location.hash !== `#tools/${id}`) return; app.replaceChildren(hub(nav(), h('.app-win', { style: `--k:${color}` }, h('header', {}, h('a', { href: '#tools', 'aria-label': '편의기능' }, '←'), art(d), h('h1', {}, name)), body))); scrollTo(0, 0); addEventListener('keydown', key); });
+    swap(() => { if (location.hash !== `#tools/${id}`) return; app.replaceChildren(h('.hub', blank(() => { location.hash = 'tools'; }), nav(), h('.app-win', { style: `--k:${color}` }, h('header', {}, h('a', { href: '#tools', 'aria-label': '편의기능' }, '←'), art(d), h('h1', {}, name)), body))); scrollTo(0, 0); addEventListener('keydown', key); });
     return () => { removeEventListener('keydown', key); if (typeof end === 'function') end(); };
   }
   const start = (id) => (Object.hasOwn(APPS, id) ? tool(id) : atlas(id));
@@ -114,41 +114,54 @@ export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav,
   }
   const odds = (name, control) => h('.odds', {}, h('span', {}, name), control), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   const slide = (label, lo, hi, step, now, pick) => { const el = h('input', { type: 'range', min: lo, max: hi, step, 'aria-label': label }), paint = () => el.style.setProperty('--v', `${(el.value - lo) / (hi - lo) * 100}%`); el.value = now; el.oninput = () => { paint(); pick(Number(el.value)); }; paint(); return el; };
-  // 지금 점수에서 이 성적을 이어 가면 목표까지 몇 판인지
+  // 점수 한 줄: 직접 쓰는 칸, 막대, 그 점수의 티어. 막대 밖의 점수(마스터 위)는 칸에 쓴다
+  function score(label, pick) {
+    const num = h('input', { type: 'text', inputmode: 'numeric', 'aria-label': label, maxlength: 5 }), tier = h('output'), bar = slide(`${label} 막대`, 1000, 4000, 10, 1000, (v) => { set(v); pick(v); });
+    const set = (v) => { num.value = v; num.setAttribute('aria-invalid', false); bar.value = v; bar.style.setProperty('--v', `${(bar.value - 1000) / 30}%`); tier.textContent = tierOf(v).sub; bar.setAttribute('aria-valuetext', `${v}점 ${tier.textContent}`); };
+    num.oninput = () => { const v = Number(num.value.replace(/[\s,]/g, '')), ok = Number.isInteger(v) && v >= 1000 && v <= 9999; num.setAttribute('aria-invalid', !ok); if (ok) { const t = num.value; set(v); num.value = t; pick(v); } };
+    return { el: h('.set.score', {}, num, bar, tier), set };
+  }
+  // 지금 점수에서 이 성적을 이어 가면 목표까지 몇 판인지. 지금 점수는 '나'의 것을 불러오고, 손으로 고치면 그 값을 쓴다
   async function goals(at) {
     if (!await guessing(at)) return;
-    let s = Math.min(3390, Math.max(1000, Number(localStorage.rp) || 2500)), rank = 4, k = 2, a = 1, aim = FLOORS.find(([, f]) => f > s)[1];
-    const now = h('output'), place = h('output'), out = h('.answer', { 'aria-live': 'polite' }), aims = h('div');
+    let s = Number(localStorage.rp) || 2500, aim = Number(localStorage.aim) || 0, rank = 4, k = 2, a = 1, turn = 0;
+    const place = h('output'), out = h('.answer', { 'aria-live': 'polite' }), from = h('p.dim.from', { 'aria-live': 'polite' }), name = find.self();
+    const now = score('지금 점수', (v) => { turn++; s = v; localStorage.rp = v; note('직접 입력'); paint(); }), to = score('목표 점수', (v) => { aim = v; localStorage.aim = v; paint(); });
+    const note = (...kids) => from.replaceChildren(h('span', {}, ...kids), name && h('button', { onclick: mine }, '다시 불러오기'));
     const paint = () => {
-      now.replaceChildren(h('b', {}, s), h('small', {}, tierOf(s).sub)); place.replaceChildren(h('b', {}, `${rank}등`));
-      if (aim <= s) aim = FLOORS.find(([, f]) => f > s)[1];
-      aims.replaceChildren(seg('목표', FLOORS.filter(([, f]) => f > s).map(([t, f]) => [f, t]), aim, (v) => { aim = v; paint(); }));
-      let n = 0, x = s; while (x < aim && n < 999) { const d = model.at(x, rank, k, a); if (d <= 0) break; x += d; n++; }
-      const need = [...Array(16).keys()].map((i) => i + 1).findLast((r) => model.at(x, r, k, a) > 0);
-      out.replaceChildren(...(x >= aim ? [h('b', {}, `${n}판`), h('small', {}, `판당 +${Math.round((x - s) / n)}`)] : [h('b', {}, `${x}점에서 멈춤`), h('small', {}, need ? `${need}등까지 오름` : '')]));
+      const goal = aim || bandOf(s) + 100; to.set(goal); place.replaceChildren(h('b', {}, `${rank}등`)); // 목표를 정하기 전에는 바로 위 단계
+      const { n, x } = climb(model, s, goal, rank, k, a), need = [...Array(16).keys()].map((i) => i + 1).findLast((r) => model.at(x, r, k, a) > 0);
+      out.replaceChildren(...(s >= goal ? [h('b', {}, '목표 도달')] : x >= goal ? [h('b', {}, `${n}판`), h('small', {}, `판당 +${Math.round((x - s) / n)}`)] : [h('b', {}, `${x}점에서 멈춤`), h('small', {}, need ? `${need}등까지 오름` : '')]));
     };
-    at.replaceChildren(odds('점수', h('.set', {}, slide('지금 점수', 1000, 3390, 10, s, (v) => { s = v; localStorage.rp = v; paint(); }), now)), odds('목표', aims), odds('등수', h('.set', {}, slide('평균 등수', 1, 16, 1, rank, (v) => { rank = v; paint(); }), place)), odds('킬', seg('킬', upTo(TOP.kills), k, (v) => { k = v; paint(); })), odds('어시', seg('어시스트', upTo(TOP.assists), a, (v) => { a = v; paint(); })), out);
-    paint();
+    const take = (v) => { s = Math.max(1000, v); now.set(s); paint(); };
+    async function mine() {
+      const my = ++turn, old = find.seasonOf(name); if (old?.rounds) take(old.rp);
+      note(`${name} 점수 불러오는 중`);
+      const r = await find.myScore(name).catch((e) => { console.error(e); return { failed: 0 }; }); if (my !== turn) return; // 그사이 손으로 고쳤으면 그대로 둔다
+      if (r.rp) { take(r.rp); return note(`${name} 경쟁전 점수`); }
+      note(...(old?.rounds ? [`${name} 지난번 점수`] : r.wait || r.busy ? ['조회 대기, 1분 뒤 다시'] : r.none ? [`${name} 닉네임을 못 찾음`] : r.failed !== undefined ? trouble('불러오기 실패', 13, r) : [`${name} 이번 시즌 경쟁전 기록 없음`]));
+    }
+    at.replaceChildren(odds('점수', now.el), from, odds('목표', to.el), odds('등수', h('.set', {}, slide('평균 등수', 1, 16, 1, rank, (v) => { rank = v; paint(); }), place)), odds('킬', seg('킬', upTo(TOP.kills), k, (v) => { k = v; paint(); })), odds('어시', seg('어시스트', upTo(TOP.assists), a, (v) => { a = v; paint(); })), out);
+    take(s); if (name) mine(); else note('내 전적에서 자동 새로고침을 켜면 점수를 불러옴');
   }
   // 이름 목록. 운짱 뽑기와 팀 나누기가 같이 쓴다
   function crewBox(max, act, run) {
     let crew = box('crew', find.names().slice(0, 4)), busy = false; const list = h('.crew', { 'aria-live': 'polite' }), go = h('button.go-draw', { type: 'button' }, act), name = h('input', { 'aria-label': '이름 추가', placeholder: '이름 추가', maxlength: 20 });
     const draw = (won) => { list.replaceChildren(...crew.map((n) => h(`button${n === won ? '.won' : ''}`, { 'aria-label': `${n} 빼기`, title: '빼기', onclick: () => { if (!busy) keep(crew.filter((x) => x !== n)); } }, n))); go.disabled = crew.length < 2; };
     const keep = (l) => { crew = l; localStorage.crew = JSON.stringify(l); draw(); };
-    go.onclick = async () => { if (busy) return; busy = true; draw(); const won = await run(crew, list); busy = false; draw(won); };
+    go.onclick = async () => { if (busy) return; busy = true; draw(); const won = await run(crew); busy = false; draw(won); };
     draw();
     return h('.draw', {}, list, h('form', { onsubmit: (e) => { e.preventDefault(); const n = name.value.trim(); if (n && !busy && !crew.includes(n) && crew.length < max) keep([...crew, n]); name.value = ''; } }, name, go));
   }
-  // 돌다가 점점 느려지며 to에서 멈춘다
-  async function spin(n, to, light) { if (calm.matches) return light(to); const all = n * Math.ceil(12 / n) + to; for (let i = 0; i <= all; i++) { light(i % n); await wait(45 + 190 * (i / all) ** 4); } }
   function drivers(at) {
     if (find.linked()) { const off = new AbortController(); roster(at, off.signal); return () => off.abort(); }
-    at.append(h('p.dim.unlinked', {}, '로그인 전에는 디스코드에 기록 안 됨'), crewBox(16, '뽑기', async (crew, list) => { const to = Math.floor(Math.random() * crew.length), els = [...list.children]; await spin(crew.length, to, (i) => els.forEach((o, j) => o.classList.toggle('on', i === j))); return crew[to]; }));
+    at.append(h('p.dim.unlinked', {}, '로그인 전에는 디스코드에 기록 안 됨'), crewBox(16, '뽑기', (crew) => crew[Math.floor(Math.random() * crew.length)]));
   }
-  // 연결된 앱: 명단·확률·기록은 봇의 것. 뽑기도 봇이 하고 여기서는 결과에 맞춰 돌린다
+  // 연결된 앱: 명단·확률·기록은 봇의 것. 뽑기도 봇이 하고 여기서는 결과를 보인다
   async function roster(at, off) {
     const list = h('.crew.odds-list', { 'aria-live': 'polite' }), go = h('button.go-draw', { type: 'button' }, '뽑기'), out = h('.answer', { 'aria-live': 'polite' }), say = (...x) => out.replaceChildren(...x.filter(Boolean)), sorry = (r) => say(h('small', {}, r.wait ? '1분 뒤에 다시' : r.error && !r.code ? r.error : trouble(r.error ?? '연결 실패, 다시 열기', 9, r)));
-    let all = [], busy = false, seen = '';
+    const name = h('input', { 'aria-label': '사람 추가', placeholder: '디스코드 이름으로 추가', maxlength: 32, spellcheck: 'false', oninput: () => roll && members() }), hits = h('.crew.hits', { 'aria-live': 'polite' });
+    let all = [], busy = false, seen = '', later = 0, roll = null, drawn = null; // roll: 펼친 서버 멤버 목록, drawn: 방금 뽑기에 쓰인 확률(명단을 고치면 다음 뽑기의 확률로)
     const load = async () => {
       const r = await find.ask('drivers');
       if (r.none) { again(); return false; }
@@ -158,22 +171,46 @@ export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav,
     const picked = () => all.filter((m) => m.on);
     const draw = (won) => {
       const on = picked(), sum = on.reduce((n, m) => n + m.w, 0);
-      list.replaceChildren(...all.map((m) => h(`button${m.id === won ? '.won' : ''}`, { 'aria-pressed': m.on, title: m.on ? '빼기' : '넣기', onclick: () => { if (busy || (!m.on && on.length >= 10)) return; m.on = !m.on; draw(); } }, m.name, m.on && h('small', {}, `${Math.round(m.w / sum * 100)}%`))));
+      list.replaceChildren(...all.map((m) => h(`button${m.id === won ? '.won' : ''}`, { 'aria-pressed': m.on, title: m.on ? '빼기' : '넣기', onclick: () => { if (busy || (!m.on && on.length >= 10)) return; m.on = !m.on; drawn = null; draw(); keep(); if (roll) members(); } }, m.name, (drawn ? drawn.has(m.id) : m.on) && h('small', {}, `${drawn ? drawn.get(m.id) : Math.round(m.w / sum * 100)}%`))));
       go.disabled = busy || on.length < 2;
     };
+    // 고친 명단은 봇에도 남겨 다른 앱과 디스코드에서 같은 명단으로 뽑는다. 여러 번 누르면 한 번만 보낸다
+    const keep = () => { clearTimeout(later); later = setTimeout(async () => { if (busy) return; const r = await find.ask('crew', { ids: picked().map((m) => m.id) }); if (r.none) return again(); if (r.error || !('kept' in r)) sorry(r); }, 1000); };
+    const add = (m) => {
+      const old = all.find((x) => x.id === m.id);
+      if (busy) return; if (!old?.on && picked().length >= 10) return say(h('small', {}, '10명까지'));
+      drawn = null; if (old) old.on = true; else all.push({ ...m, on: true });
+      name.value = ''; if (roll) members(); else hits.replaceChildren(); draw(); keep(); name.focus();
+    };
+    const put = (l, none) => hits.replaceChildren(...(l.length ? l.map((m) => h('button', { type: 'button', onclick: () => add(m) }, `+ ${m.name}`)) : [h('small', {}, none)])), others1 = (l) => l.filter((m) => !all.find((x) => x.id === m.id)?.on);
+    // 펼친 목록은 적는 대로 추린다
+    const members = () => { const q = name.value.trim().toLowerCase(), l = roll.filter((m) => m.name.toLowerCase().includes(q)); put(others1(l), l.length ? '모두 명단에 있음' : '서버에 없는 이름'); };
+    const open = h('button', { type: 'button', 'aria-expanded': 'false', onclick: async () => {
+      if (roll) { roll = null; hits.replaceChildren(); } else {
+        hits.replaceChildren(h('small', {}, '불러오는 중')); const r = await find.ask('find', { all: true });
+        if (r.none) return again(); if (!r.people) { hits.replaceChildren(); return sorry(r); }
+        roll = r.people.sort((a, b) => a.name.localeCompare(b.name, 'ko')); members();
+      }
+      open.setAttribute('aria-expanded', !!roll); open.textContent = roll ? '목록 닫기' : '멤버 목록';
+    } }, '멤버 목록');
+    const search = async (e) => {
+      e.preventDefault(); const q = name.value.trim(); if (!q || busy || roll) return;
+      hits.replaceChildren(h('small', {}, '찾는 중')); const r = await find.ask('find', { q });
+      if (r.none) return again(); if (!r.people) { hits.replaceChildren(); return sorry(r); }
+      put(others1(r.people), r.people.length ? '이미 명단에 있음' : '서버에 없는 이름');
+    };
     go.onclick = async () => {
-      busy = true; draw(); say(h('small', {}, '뽑는 중'));
+      clearTimeout(later); busy = true; draw(); say(h('small', {}, '뽑는 중'));
       const on = picked(), r = await find.ask('draw', { ids: on.map((m) => m.id) });
       if (r.none) return again();
       if (!r.pick) { busy = false; draw(); await look(); return sorry(r); }
-      seen = `${r.at}:${r.cover ?? ''}`;
-      say(); const els = [...list.children]; // on은 늘 앞쪽이 아니다: 누르고 난 뒤에도 자리는 그대로
-      await spin(on.length, on.findIndex((m) => m.id === r.pick), (i) => all.forEach((m, j) => els[j].classList.toggle('on', m === on[i])));
-      show(r, r.first ? '다시 뽑음' : '디스코드에 올림');
+      seen = `${r.at}:${r.cover ?? ''}`; drawn = oddsOf(r);
+      show(r, r.first && '다시 뽑음');
       draw(r.pick);
-      const old = all; if (await load()) all = old.map((m) => ({ ...m, w: all.find((x) => x.id === m.id)?.w ?? m.w })); // 다음 확률
+      const old = all; if (await load()) all = old.map((m) => ({ ...m, w: all.find((x) => x.id === m.id)?.w ?? m.w })); // 명단을 고치면 보일 다음 확률
       busy = false; draw(r.pick);
     };
+    const oddsOf = (r) => r.odds && new Map(r.odds.map((m) => [m.id, m.pct]));
     const nameOf = (id) => all.find((m) => m.id === id)?.name, show = (r, why) => say(h('b', {}, nameOf(r.pick) ?? ''), h('small', {}, r.cover ? `${nameOf(r.cover) ?? ''} 대신 운전` : why));
     // 다른 앱이나 디스코드에서 뽑으면 이 화면도 따라간다. 화면이 보일 때만 10초마다(한 집에서 1분에 20번까지라 더 자주 묻지 않는다)
     const look = async () => {
@@ -182,31 +219,31 @@ export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav,
       if (!last || busy || off.aborted || k === seen) return;
       const fresh = !seen.startsWith(`${last.at}:`); seen = k;
       if (fresh && !await load()) return;
-      if (!busy) { draw(last.pick); show(last, `${nameOf(last.by) ?? '다른 사람'}님이 뽑음`); }
+      if (!busy) { if (fresh) drawn = oddsOf(last); draw(last.pick); show(last, `${nameOf(last.by) ?? '다른 사람'}님이 뽑음`); }
     };
     at.replaceChildren(h('p.dim', {}, '불러오는 중'));
-    const ok = await load(); at.replaceChildren(list, h('.under', {}, out, go)); if (!ok) return void (go.disabled = true);
-    draw(); if (off.aborted) return;
+    const ok = await load(); if (off.aborted) return;
+    if (!ok) { go.textContent = '다시 불러오기'; go.onclick = () => again(); return at.replaceChildren(h('.under', {}, out, go)); }
+    at.replaceChildren(list, h('.draw', {}, h('form', { onsubmit: search }, name, h('button', {}, '찾기'), open), hits), h('.under', {}, out, go));
+    draw();
     const eye = setInterval(look, 10_000); off.addEventListener('abort', () => clearInterval(eye)); document.addEventListener('visibilitychange', look, { signal: off }); look();
   }
   // ── 디스코드로 로그인 ── 브라우저에서 한 번 확인하면 앱과 웹이 함께 로그인된다
-  const link = () => h('button', { onclick: linking, title: find.linked() ? '디스코드 로그인' : null }, find.linked()?.name ?? '디스코드로 로그인');
-  function linking() {
-    let timer = 0; const body = h('div'), line = (text, ...kids) => h('.set', {}, h('span', {}, text), ...kids);
-    const stop = () => { clearInterval(timer); removeEventListener('focus', look); };
-    const box = h('dialog.settings.linking', { 'aria-label': '디스코드 로그인', onclose: () => { stop(); box.remove(); }, onclick: (e) => { if (e.target === box) box.close(); } }, h('header', {}, h('h2', {}, '디스코드 로그인'), h('button.x', { 'aria-label': '닫기', onclick: () => box.close() }, '×')), body);
-    let key = '', look = () => {};
+  const link = () => h('button', { onclick: () => linking(), title: find.linked() ? '디스코드 로그인' : null }, find.linked()?.name ?? '디스코드로 로그인');
+  // 브라우저가 디스코드 확인을 마치고 bokgi://open/link-<c>로 이 앱을 열면 여기로 온다. 앱이 가진 열쇠를 내야 연결된다
+  async function finish(c) {
+    location.replace('#tools');
+    const key = localStorage.linking, r = key ? await find.ask('finish', { c }, key) : { none: true };
+    if (r.name) { localStorage.removeItem('linking'); find.keep({ key, name: r.name, pubg: r.pubg, guilds: r.guilds, guild: r.guild }); again(); }
+    linking(r.name ? undefined : '로그인 실패, 다시');
+  }
+  function linking(why) {
+    const body = h('div'), line = (text, ...kids) => h('.set', {}, h('span', {}, text), ...kids);
+    const box = h('dialog.settings.linking', { 'aria-label': '디스코드 로그인', onclose: () => box.remove(), ...blank(() => box.close()) }, h('header', {}, h('h2', {}, '디스코드 로그인'), h('button.x', { 'aria-label': '닫기', onclick: () => box.close() }, '×')), body);
     const start = async () => {
-      stop(); key = hex(crypto.getRandomValues(new Uint8Array(32)));
-      const a = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)))), end = Date.now() + 10 * 60_000, mine = key; let asking = false;
-      look = async () => {
-        if (asking || mine !== key) return; if (Date.now() > end) { stop(); return ready('시간 초과'); }
-        asking = true; const r = await find.ask('me', {}, mine); asking = false;
-        if (!r.name || mine !== key || !box.isConnected) return;
-        stop(); find.keep({ key: mine, name: r.name, pubg: r.pubg }); done(); again();
-      };
-      join(a); addEventListener('focus', look); timer = setInterval(look, 5000);
-      body.replaceChildren(h('p', {}, '브라우저에서 이 번호를 확인하고 로그인'), h('b.code', {}, a.slice(0, 4).toUpperCase()), h('button.btn', { onclick: () => join(a) }, '브라우저 다시 열기'));
+      const key = hex(crypto.getRandomValues(new Uint8Array(32))), a = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))));
+      localStorage.linking = key; join(a); // 브라우저가 앱을 다시 열면 화면이 새로 뜨므로 열쇠는 저장해 둔다
+      body.replaceChildren(h('p', {}, '브라우저에서 로그인하면 앱으로 돌아옴'), h('button.btn', { onclick: () => join(a) }, '브라우저 다시 열기'));
     };
     const ready = (why) => body.replaceChildren(h('p', { role: why ? 'alert' : null }, why ?? '한 번 로그인하면 앱과 웹에 함께 적용'), h('button.btn.main', { onclick: start }, '디스코드로 로그인'));
     const done = () => {
@@ -222,9 +259,9 @@ export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav,
         line('배그 닉네임', l.pubg ? h('b', {}, l.pubg) : form), say);
     };
     document.body.append(box); box.showModal();
-    if (!find.linked()) { ready(); return body.querySelector('button').focus(); }
+    if (!find.linked()) { ready(why); return body.querySelector('button').focus(); }
     done();
-    find.ask('me').then((r) => { if (!box.isConnected) return; if (r.none) { ready('로그인이 풀림'); again(); } else if (r.name && r.pubg !== find.linked().pubg) { find.keep({ ...find.linked(), name: r.name, pubg: r.pubg }); done(); } });
+    find.ask('me').then((r) => { if (!box.isConnected) return; if (r.none) { ready('로그인이 풀림'); again(); } else if (r.name) { const was = find.linked().pubg; find.keep({ ...find.linked(), name: r.name, pubg: r.pubg, guilds: r.guilds, guild: r.guild }); if (r.pubg !== was) done(); } });
   }
   const shuffle = (l) => { const o = [...l]; for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
   function teams(at) {
@@ -505,5 +542,5 @@ export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav,
     });
     return () => { cam.end(); removeEventListener('keydown', key); };
   }
-  return { guns, home, link, start, has: (m) => Object.hasOwn(APPS, m) || names().includes(m) };
+  return { guns, home, link, login: () => linking(), finish, start, has: (m) => Object.hasOwn(APPS, m) || names().includes(m) };
 }
