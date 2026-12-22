@@ -3,7 +3,7 @@
 import { WEAPONS, USE } from './names.js';
 
 // 묶음 형식이 바뀌면 올린다. 배그에 기록이 남아 있는 판은 웹이 새 형식으로 다시 읽는다(index.js의 Store)
-export const PACK = 3;
+export const PACK = 4;
 // 부착물 이름은 배그 한국어판 명칭(패치 노트 기준)
 const ATTACH = [[/Upper_DotSight/, '레드 도트 사이트'], [/Upper_Holosight/, '홀로그램 조준기'], [/SideRail_DotSight/, '캔티드 사이트'], [/Upper_Aimpoint/, '2배율 스코프'], [/Upper_Scope3x/, '3배율 스코프'], [/Upper_ACOG/, '4배율 스코프'], [/Upper_DualOptic|Hybrid/, '하이브리드 스코프'], [/Upper_Scope6x/, '6배율 스코프'], [/Upper_CQBSS/, '8배율 스코프'], [/Upper_PM2/, '15배율 스코프'], [/Upper_Thermal/, '열화상 스코프'],
   [/Muzzle_Suppressor/, '소음기'], [/Muzzle_Compensator/, '보정기'], [/Muzzle_FlashHider/, '소염기'], [/Muzzle_Choke/, '초크'], [/MuzzleBrake/, '제동기'], [/Lower_TiltedGrip/, '틸티드 그립'], [/Stock_UZI/, '개머리판'], [/Muzzle_Duckbill/, '덕빌'], [/Lower_Foregrip/, '수직 손잡이'], [/Lower_AngledForeGrip/, '앵글 손잡이'], [/Lower_HalfGrip/, '하프 그립'], [/Lower_ThumbGrip/, '엄지 그립'], [/Lower_LightweightForeGrip/, '라이트 그립'], [/Lower_LaserPointer/, '레이저 사이트'],
@@ -83,7 +83,7 @@ export function packer(match) {
       return;
     }
     if (type === 'LogPhaseChange') { out.phases.push([t, e.phase]); return; }
-    if (type === 'LogCarePackageLand') { const l = e.itemPackage.location; out.drops.push([t, Math.round(l.x / 100), Math.round(l.y / 100), ...e.itemPackage.items.map((i) => str(i.itemId))]); return; }
+    if (type === 'LogCarePackageLand') { const l = e.itemPackage.location; out.drops.push([t, Math.round(l.x / 100), Math.round(l.y / 100), str(e.itemPackage.itemPackageId), ...e.itemPackage.items.map((i) => str(i.itemId))]); return; }
     const c = seen(t, e.character), v = seen(t, e.victim, true), k = seen(t, e.attacker ?? e.finisher ?? e.killer ?? e.reviver, type !== 'LogPlayerAttack');
     if (type === 'LogPlayerAttack') { if (e.attackType === 'Weapon' && ['Main', 'Handgun'].includes(e.weapon.subCategory)) out.shots.push([t, k, str(e.weapon.itemId)]); }
     else if (type === 'LogPlayerUseThrowable') { const w = e.weapon.itemId; if (!SKIP.test(w)) { const row = [t, k, str(w)]; out.throws.push(row); thrown.set(e.attacker.accountId + e.attackId, row); if (/Bluezone/.test(w)) zoned.set(e.attacker.accountId, row); } }

@@ -4,7 +4,7 @@ const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = 
 const WEB = app.isPackaged ? path.join(process.resourcesPath, 'web') : path.join(__dirname, '../web/public'), HOME = 'app://bokgi/index.html';
 const SITE = (!app.isPackaged && process.env.BOKGI_SITE) || 'https://pubg-review.devsworker.workers.dev';
 // 웹에서 새 화면을 받아 쓴다. 화면이 이 앱에 없는 기능을 부르게 되면 SHELL과 web/src/index.js의 SHELL을 함께 올린다
-const SHELL = 1, SCREEN = ['index.html', 'style.css', 'app.js', 'review.js', 'tube.js', 'rp.js', 'find.js', 'pack.js', 'stream.js', 'names.js'];
+const SHELL = 1, SCREEN = ['index.html', 'style.css', 'app.js', 'review.js', 'tube.js', 'rp.js', 'mortar.js', 'flight.js', 'tools.js', 'spots.js', 'gcoin.js', 'find.js', 'pack.js', 'stream.js', 'names.js'];
 // 화면이 부르는 바깥 주소. 검색은 우리 서버로, 판 기록은 배그에서 바로 받는다(키도 횟수 제한도 없다)
 const FAR = [[/^\/app\/(search|clans|level|tier\/account\.\w{1,64})$/, SITE], [/^\/pubg(\/matches\/[\w-]{1,64})$/, 'https://api.pubg.com/shards/steam'], [/^\/telemetry(\/[\w/.-]+\.json)$/, 'https://telemetry-cdn.pubg.com']];
 async function far(req, base, path) {
@@ -13,28 +13,36 @@ async function far(req, base, path) {
     return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json' } });
   } catch { return new Response('', { status: 502 }); }
 }
-let screen = null;
+let screen = null, tag = '', asked = 0; // 웹에서 받은 화면과 그 표, 마지막으로 물어본 때
 const CSP = fs.readFileSync(path.join(WEB, '_headers'), 'utf8').match(/Content-Security-Policy: (.*)/)[1];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const shown = new Map(), waiting = []; // 창마다 보여 줄 판, 켜지기 전에 열라고 받은 파일과 주소
+if (process.env.CI) app.setActivationPolicy?.('accessory'); // 시험(CI=1)은 창을 숨겨 쓰는 사람의 화면을 가로채지 않는다
 let started = false; // 화면을 내줄 준비가 끝났는지. app.isReady()는 화면을 받는 동안에도 참이라 그때 창을 열면 빈 창이 된다
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 const kept = () => path.join(app.getPath('userData'), 'screen.json');
 async function refresh() {
-  let old = null;
-  try { old = JSON.parse(fs.readFileSync(kept(), 'utf8')); } catch { /* 처음 */ }
-  if (old?.app !== app.getVersion()) old = null; // 앱을 새로 깔았으면 앱에 든 화면이 더 새것일 수 있다
-  screen = old?.files ?? null;
-  const get = async () => {
-    const r = await net.fetch(`${SITE}/app/screen`, { headers: old ? { 'If-None-Match': old.tag } : {} });
-    if (r.status !== 200) return;
-    const d = await r.json();
-    if (d.shell > SHELL || !SCREEN.every((f) => typeof d.files?.[f] === 'string' && d.files[f])) return;
-    fs.writeFileSync(`${kept()}.new`, JSON.stringify({ app: app.getVersion(), tag: r.headers.get('ETag') ?? '', files: d.files })); fs.renameSync(`${kept()}.new`, kept());
-    if (!BrowserWindow.getAllWindows().length) screen = d.files; // 이미 창을 띄웠으면 다음에 켤 때부터
-  };
-  await Promise.race([get().catch(() => {}), new Promise((ok) => setTimeout(ok, 2500))]);
+  try { const old = JSON.parse(fs.readFileSync(kept(), 'utf8')); if (old.app === app.getVersion()) { screen = old.files; tag = old.tag; } } catch { /* 처음 */ } // 앱을 새로 깔았으면 앱에 든 화면이 더 새것일 수 있다
+  await Promise.race([getScreen().catch(() => {}), new Promise((ok) => setTimeout(ok, 2500))]);
+}
+// 새 화면이 있으면 받아서 바꾼다. 이미 떠 있는 창은 하던 일이 있을 수 있어 알리기만 하고, 언제 다시 그릴지는 화면(app.js)이 정한다
+async function getScreen() {
+  asked = Date.now();
+  const r = await net.fetch(`${SITE}/app/screen`, { headers: tag ? { 'If-None-Match': tag } : {} });
+  if (r.status !== 200) return;
+  const d = await r.json(), next = r.headers.get('ETag') ?? '';
+  if (d.shell > SHELL || !SCREEN.every((f) => typeof d.files?.[f] === 'string' && d.files[f])) return;
+  fs.writeFileSync(`${kept()}.new`, JSON.stringify({ app: app.getVersion(), tag: next, files: d.files })); fs.renameSync(`${kept()}.new`, kept());
+  while (BrowserWindow.getAllWindows().some((w) => w.webContents.isLoading())) await new Promise((ok) => setTimeout(ok, 300)); // 여는 중인 창에 옛 파일과 새 파일이 섞이지 않게
+  screen = d.files; tag = next;
+  for (const w of BrowserWindow.getAllWindows()) w.webContents.send('screen');
+}
+// 켜 둔 채로도 새것을 찾는다. 창을 앞으로 가져오거나 앱 안에서 화면을 옮길 때만 보므로, 게임 중에는 타이머도 통신도 없다
+const GAP = 10 * 60_000;
+function lookAgain(up) {
+  if (Date.now() - asked < GAP) return;
+  getScreen().catch(() => {}); up?.look();
 }
 // 앱 자체의 새 버전. 미리 받아 두고 다시 시작할 때(또는 끌 때) 바꾼다. 진행 상황은 설정창이 보여 준다
 function updates() {
@@ -58,7 +66,7 @@ function updates() {
   };
   const check = () => (now && !now.failed ? Promise.resolve(now) : busy ??= look().finally(() => { busy = null; }));
   check();
-  return { check, install };
+  return { check, install, look: () => { if (!now?.failed) check(); } }; // 실패한 것은 큰 파일이라 사람이 누를 때만 다시 받는다
 }
 // 맥의 기본 업데이트 기능은 유료 서명이 있어야 돌아서, 설치 파일을 받아 앱 폴더를 직접 바꾼다. 돌려주는 함수를 부르면 바뀐다
 async function fetchMac({ url, info }, percent) {
@@ -93,7 +101,7 @@ function openLink(url) {
 }
 const openAny = (x) => (!started ? waiting.push(x) : x.startsWith('bokgi:') ? openLink(x) : openFile(x));
 function show(saved, spot) {
-  const w = new BrowserWindow({ width: 1440, height: 900, minWidth: 800, minHeight: 560, backgroundColor: '#10161f', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, autoplayPolicy: 'no-user-gesture-required' } }), id = w.webContents.id;
+  const w = new BrowserWindow({ show: !process.env.CI, width: 1440, height: 900, minWidth: 800, minHeight: 560, backgroundColor: '#10161f', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, autoplayPolicy: 'no-user-gesture-required' } }), id = w.webContents.id;
   if (saved) shown.set(id, saved);
   w.on('closed', () => shown.delete(id));
   // 바깥 링크는 브라우저로, 앱 창은 앱 화면에만
@@ -124,13 +132,14 @@ else {
     try { const r = await net.fetch(`${SITE}/app/tier/${account}`, { headers: { 'X-Ticket': ticket } }); return r.ok ? await r.json() : { failed: r.status }; } catch { return { failed: 0 }; }
   });
   app.whenReady().then(async () => {
-    if (app.isPackaged) { app.setAsDefaultProtocolClient('bokgi'); await refresh(); }
+    if (app.isPackaged) app.setAsDefaultProtocolClient('bokgi');
+    if (app.isPackaged || process.env.BOKGI_SITE) await refresh();
     protocol.handle('app', async (req) => {
       const u = new URL(req.url), out = u.host === 'bokgi' && FAR.find(([re]) => re.test(u.pathname));
       if (out) return far(req, out[1], out[1] === SITE ? u.pathname : u.pathname.match(out[0])[1]);
       const file = path.join(WEB, decodeURIComponent(u.pathname)), type = TYPES[path.extname(file)];
       if (u.host !== 'bokgi' || !file.startsWith(WEB + path.sep) || !type) return new Response('', { status: 404 });
-      const name = path.relative(WEB, file), headers = { 'Content-Type': type, 'Content-Security-Policy': CSP };
+      const name = path.relative(WEB, file), headers = { 'Content-Type': type, 'Content-Security-Policy': CSP, ...(SCREEN.includes(name) || screen?.[name] ? { 'Cache-Control': 'no-store' } : {}) }; // 기억해 두면 다시 그려도 옛 화면이 나온다
       if (screen && Object.hasOwn(screen, name)) return new Response(screen[name], { headers });
       if (fs.existsSync(file)) return new Response((await net.fetch(pathToFileURL(file).href)).body, { headers });
       // 앱을 만든 뒤에 나온 맵
@@ -140,6 +149,8 @@ else {
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/embed/*'] }, (d, done) => done({ requestHeaders: { ...d.requestHeaders, Referer: 'https://com.devsworker.bokgi/' } }));
     session.defaultSession.setPermissionRequestHandler((_, what, done) => done(what === 'fullscreen'));
     const mac = process.platform === 'darwin', up = app.isPackaged && !process.env.CI ? updates() : null;
+    const look = () => { if (app.isPackaged || process.env.BOKGI_SITE) lookAgain(up); };
+    app.on('browser-window-focus', look); app.on('web-contents-created', (_, c) => c.on('did-navigate-in-page', look));
     ipcMain.handle('version', () => app.getVersion()); ipcMain.handle('update', () => up?.check() ?? null); ipcMain.handle('install', () => up?.install());
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       ...(mac ? [{ role: 'appMenu' }] : []),

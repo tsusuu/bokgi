@@ -1,7 +1,7 @@
 {
   "name": "bokgi",
   "productName": "Bokgi",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "배그 전적 검색과 상세 전적 보기",
   "author": "Devsworker",
   "private": true,

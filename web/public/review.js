@@ -5,7 +5,8 @@ import { label } from './pack.js';
 const KINDS = [[/BlueZoneGrenade/, '블루존 수류탄'], [/BlueZone/, '자기장'], [/RedZone|BlackZone/, '폭격'], [/Drown/, '익사'], [/Fall/, '추락'], [/Vehicle/, '차량'], [/Grenade/, '수류탄'], [/Molotov|Fire/, '화염'], [/Panzer/, '판처파우스트'], [/Punch|Kick|Melee/, '근접'], [/Mortar/, '박격포'], [/DBNO|Groggy/, '과다출혈']];
 const UTIL = /Grenade|Molotov|Fire|Panzer|Mortar|C4|Sticky/;
 // 탈것 모양. 기록의 이름으로 나누고, 나머지 탈것은 차로 본다(박격포는 탈것이 아님)
-const RIDE = [[/^(parachute|MortarPawn)/, null], [/Aircraft|Motorglider|EmergencyPickup/, 'air'], [/Boat|PG117|AquaRail|Airboat/i, 'boat'], [/Motorbike|Bicycle|Scooter|Snowbike|Panigale|RoadGlide|Dirt_?bike/i, 'bike'], [/./, 'car']];
+const RIDE = [[/^(parachute|MortarPawn)/, null], [/BRDM/, 'brdm'], [/Motorglider/, 'glider'], [/EmergencyPickup/, 'pickup'], [/RedeployAircraft/, 'redeploy'], [/Aircraft/, 'air'], [/Airboat/i, 'airboat'], [/AquaRail/, 'aqua'], [/Boat|PG117/, 'boat'], [/Bicycle|MountainBike/, 'bicycle'], [/Scooter/, 'scooter'], [/ATV/, 'atv'], [/Snowmobile|Snowbike/, 'snow'], [/Motorbike|Dirt_?bike|Bike|Panigale|RoadGlide/i, 'moto'], [/Buggy/, 'buggy'],
+  [/Van_|PicoBus|Tuk|LootTruck/, 'van'], [/Pickup|Porter|Rony/, 'truck'], [/Uaz|Niva|Urus|Cayenne|DBX|Blanc/i, 'suv'], [/./, 'car']];
 const hyp = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const avg = (l) => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : 0);
 // 정렬된 배열에서 v 이하인 마지막 자리(없으면 -1)
@@ -59,7 +60,12 @@ export class Match {
   down(i, t) { return this.downs[i].some(([a, b]) => t >= a && t < b); }
   boost(i, t) { const l = this.boosts[i], r = l[upto(l, t, (x) => x[0])]; return r ? Math.max(0, r[1] - (t - r[0]) / 30) : 0; }
   // 그 순간 타고 있던 탈것: car·bike·boat·air, 걷는 중이면 null
-  ride(i, t) { const l = this.seats[i], r = l[upto(l, t, (x) => x[0])]; return r?.[4] ? RIDE.find(([re]) => re.test(this.strings[r[2]]))[1] : null; }
+  // 비상 호출이나 부활 비행기에서 뛰어내리면 착지할 때까지 낙하산. 착지 기록이 없을 때를 위해 2분까지만
+  ride(i, t) {
+    const l = this.seats[i], r = l[upto(l, t, (x) => x[0])];
+    if (r && !r[4] && t - r[0] < 1200 && /EmergencyPickup|RedeployAircraft/.test(this.strings[r[2]])) return 'chute';
+    return r?.[4] ? RIDE.find(([re]) => re.test(this.strings[r[2]]))[1] : null;
+  }
   // 그 순간의 자리. 기록 사이가 30초를 넘으면 잇지 않고 마지막 자리에 둔다
   pos(i, t) {
     const tr = this.tracks[i], k = upto(tr, t, (q) => q.t);
@@ -136,9 +142,9 @@ export function realDamage(m) {
 }
 
 const GAP = 400, TRADE = 100; // 40초 끊기면 다른 교전 · 10초 안에 되갚으면 트레이드
-// 한 팀의 교전들. 서로 피해를 주고받은 기록을 시간으로 묶는다
-export function fights(m, team) {
-  const ours = new Set(m.teams.find((x) => x.id === team).members), has = (a, b) => m.foe(a, b) && (ours.has(a) || ours.has(b));
+// 한 팀의 교전들. 서로 피해를 주고받은 기록을 시간으로 묶는다. not: 이 팀과 싸운 기록은 뺀다
+export function fights(m, team, not) {
+  const ours = new Set(m.teams.find((x) => x.id === team).members), has = (a, b) => m.foe(a, b) && (ours.has(a) || ours.has(b)) && m.team[a] !== not && m.team[b] !== not;
   const ev = [...realDamage(m).filter((d) => has(d[1], d[2])).map((d) => ({ t: d[0], k: 'hit', a: d[1], v: d[2], n: d[3] / 10, w: m.cause(d[4], d[5]), head: m.strings[d[6]] === 'HeadShot', gun: m.isGun(d) })),
     ...m.knocks.filter((d) => has(d[1], d[2])).map((d) => ({ t: d[0], k: 'knock', a: d[1], v: d[2], w: m.cause(d[3], d[4]), dist: d[6], head: m.strings[d[5]] === 'HeadShot' })),
     ...m.kills.filter((d) => has(d[1], d[3])).map((d) => ({ t: d[0], k: 'kill', a: d[1], v: d[3], w: m.cause(d[4], d[5]), dist: d[7] }))].sort((a, b) => a.t - b.t);
@@ -169,7 +175,7 @@ export function fights(m, team) {
     const util = {};
     for (const x of m.throws) if (x[0] >= t0 - 100 && x[0] <= t1 + 50 && ours.has(x[1])) util[m.names[x[2]]] = (util[m.names[x[2]]] ?? 0) + 1;
     const down = felled(true), dead = felled(false), first = g.find((e) => e.k === 'hit') ?? g[0], a1 = m.pos(ours.has(first.a) ? first.a : first.v, first.t), b1 = m.pos(ours.has(first.a) ? first.v : first.a, first.t);
-    const f = { n, t0, t1, ev: g, foes, dealt: Math.round(sum('dealt')), taken: Math.round(sum('taken')), down, dead, opener: first.a, opened: ours.has(first.a), size: members.length, spread, dist: hyp(a1, b1), high: a1.z - b1.z, at: a1, foeAt: b1,
+    const f = { n, team, t0, t1, ev: g, foes, dealt: Math.round(sum('dealt')), taken: Math.round(sum('taken')), down, dead, opener: first.a, opened: ours.has(first.a), size: members.length, spread, dist: hyp(a1, b1), high: a1.z - b1.z, at: a1, foeAt: b1,
       lost, won, targets: targets.length, focus: both.length, util, third: foes.filter((o) => o !== main && o.first > main.first + 50).sort((a, b) => a.first - b.first), result: down > dead ? '승' : down < dead ? '패' : '무' };
     f.small = !down && !dead && f.dealt + f.taken < 60;
     f.notes = judge(m, f);
@@ -180,26 +186,56 @@ export function fights(m, team) {
   return out;
 }
 
+// 보급의 종류: big(비행기 보급), flare(플레어건으로 부른 무기 보급), brdm(플레어건으로 부른 장갑차), small(테이고 작은 보급 등). 형식 3까지는 종류를 저장하지 않아 총이 들었으면 큰 보급으로 본다
+export function crate(m, [, , , id, ...items]) {
+  const s = m.strings[id] ?? ''; if (/^BP_/.test(s)) return 'brdm';
+  if (/^Car[ae]package/.test(s)) return /SmallPackage/.test(s) ? 'small' : /FlareGun/.test(s) ? 'flare' : 'big';
+  return /^Item_Weapon_/.test(s) && items.some((i) => /^Item_Ammo_/.test(m.strings[i])) ? 'big' : 'small';
+}
+// 떨어진 장갑차에 처음 누가 탄 때. 그 뒤로는 탄 사람과 함께 움직이므로 떨어진 자리에는 그리지 않는다
+export function boarded(m, [at, x, y]) {
+  return Math.min(...m.seats.flatMap((l, i) => l.filter((r) => r[0] >= at && r[4] && /BRDM/.test(m.strings[r[2]])).filter((r) => { const p = m.pos(i, r[0]); return p && Math.hypot(p.x - x, p.y - y) < 60; }).map((r) => r[0])));
+}
+// 판 전체의 교전. 팀마다 묶은 것(fights)에서 같은 싸움을 한 번만 남긴다: 우리 팀이 본 것, 기록이 많은 것, 이긴 쪽이 본 것 순.
+// 앞에서 남긴 교전에 없는 기절·킬이 있거나 절반 넘게 새 기록이면 다른 교전이다
+export function brawls(m, team, fs = fights(m, team)) {
+  const seen = new Set(), key = (e) => `${e.k} ${e.t} ${e.a} ${e.v}`, rest = m.teams.filter((x) => x.id !== team).flatMap((x) => fights(m, x.id, team)).sort((a, b) => b.ev.length - a.ev.length || (b.down - b.dead) - (a.down - a.dead));
+  return [...fs, ...rest].filter((f) => {
+    if (f.small) return false;
+    const fresh = f.ev.filter((e) => !seen.has(key(e))); if (f.team !== team && !fresh.some((e) => e.k !== 'hit') && fresh.length * 2 <= f.ev.length) return false;
+    for (const e of f.ev) seen.add(key(e)); return true;
+  }).sort((a, b) => a.t0 - b.t0);
+}
+// 모든 팀의 킬로그(기절·킬·확킬·사망)와 우리 팀의 부활. mine: 우리 팀이 한 쪽이라도 낀 줄
+export function killfeed(m, team) {
+  const has = (i) => m.team[i] === team, tag = (i) => (m.players[i] ? m.tag(i) : m.name(i));
+  const line = (t, a, v, w, dist, what) => ({ t, a: what === '사망' || a < 0 || a === v ? null : a, v, w, dist, tag: what, mine: has(a) || has(v), good: has(v) ? -1 : has(a) ? 1 : 0, text: what === '사망' || a < 0 || a === v ? `${tag(v)} ${what}` : `${tag(a)} → ${tag(v)} ${what}`, sub: `${w}${dist ? ` ${dist}m` : ''}` });
+  return [...m.knocks.map((k) => line(k[0], k[1], k[2], m.cause(k[3], k[4]), k[6], '기절')),
+    ...m.kills.map((k) => line(k[0], k[1], k[3], m.cause(k[4], k[5]), k[7], !m.foe(k[1], k[3]) ? '사망' : m.downs[k[3]].some((d) => d[0] < k[0] && d[1] >= k[0]) ? '확킬' : '킬')),
+    ...m.revives.filter((r) => has(r[2])).map((r) => ({ t: r[0], a: r[1], v: r[2], tag: '부활', mine: true, good: 1, text: `${tag(r[1])} → ${tag(r[2])} 부활`, sub: '' }))].sort((a, b) => a.t - b.t);
+}
+
 // 교전 한 번의 진행: 선타 → 기절·부활·확킬·어나더 → 종료. 기절한 사람이 나중에 부활하거나 죽은 것까지 넣는다
 function story(m, f, ours, team, dead) {
-  const out = [], n = (i) => (m.players[i] && !ours.has(i) ? m.tag(i) : m.name(i)), add = (t, k, good, text, sub, who) => out.push({ t, k, good, text, sub, who }), side = (v) => (ours.has(v) ? -1 : 1), list = (...l) => l.filter(Boolean).join(', '), gun = (w, dist, head) => list(`${w}${dist ? ` ${dist}m` : ''}`, head && '헤드샷');
+  const out = [], n = (i) => (m.players[i] && !ours.has(i) ? m.tag(i) : m.name(i)), add = (t, k, good, text, sub, who, x) => out.push({ t, k, good, text, sub, who, ...x }), side = (v) => (ours.has(v) ? -1 : 1), list = (...l) => l.filter(Boolean).join(', '), gun = (w, dist, head) => list(`${w}${dist ? ` ${dist}m` : ''}`, head && '헤드샷');
   const first = f.ev.find((e) => e.k === 'hit') ?? f.ev[0];
-  add(f.t0, 'open', f.opened ? 1 : -1, f.opened ? '선타' : '선타 허용', `${n(first.a)} → ${n(first.v)}, ${gun(first.w, Math.round(f.dist), first.head)}`);
+  add(f.t0, 'open', f.opened ? 1 : -1, f.opened ? '선타' : '선타 허용', `${n(first.a)} → ${n(first.v)}, ${gun(first.w, Math.round(f.dist), first.head)}`, undefined, { a: first.a, v: first.v, w: first.w, dist: Math.round(f.dist), tag: '선타' });
   for (const x of f.third) add(x.first, 'third', -1, '어나더', n([...x.who][0]));
   const kill = (t, a, v, w, dist) => {
     if (dead.has(`${v} ${t}`)) return;
     dead.add(`${v} ${t}`);
-    add(t, 'kill', side(v), m.foe(a, v) ? `${n(a)} → ${n(v)} ${m.downs[v].some((d) => d[0] < t && d[1] >= t) ? '확킬' : '킬'}` : `${n(v)} 사망`, gun(w, dist), v);
+    const tag = !m.foe(a, v) ? '사망' : m.downs[v].some((d) => d[0] < t && d[1] >= t) ? '확킬' : '킬';
+    add(t, 'kill', side(v), tag === '사망' ? `${n(v)} 사망` : `${n(a)} → ${n(v)} ${tag}`, gun(w, dist), v, { a: tag === '사망' ? null : a, v, w, dist, tag });
   };
   for (const e of f.ev) {
     if (e.k === 'kill') kill(e.t, e.a, e.v, e.w, e.dist);
     if (e.k !== 'knock') continue;
     const l = f.lost.find((x) => x.t === e.t && x.who === e.v);
-    add(e.t, 'knock', side(e.v), `${n(e.a)} → ${n(e.v)} 기절`, list(gun(e.w, e.dist, e.head), l && (l.trade === null ? '노 트레이드' : `트레이드 ${l.trade.toFixed(1)}초 ${n(l.tradeBy)}`), l && l.mate !== null && `백업 ${Math.round(l.mate)}m`));
+    add(e.t, 'knock', side(e.v), `${n(e.a)} → ${n(e.v)} 기절`, list(gun(e.w, e.dist, e.head), l && (l.trade === null ? '노 트레이드' : `트레이드 ${l.trade.toFixed(1)}초 ${n(l.tradeBy)}`), l && l.mate !== null && `백업 ${Math.round(l.mate)}m`), undefined, { a: e.a, v: e.v, w: e.w, dist: e.dist, tag: '기절', note: l && list(l.trade === null ? '노 트레이드' : `트레이드 ${l.trade.toFixed(1)}초 ${n(l.tradeBy)}`, l.mate !== null && `백업 ${Math.round(l.mate)}m`) });
   }
   for (const l of [...f.lost, ...f.won]) {
     const r = l.end === '부활' && m.revives.find((x) => x[2] === l.who && x[0] >= l.t), k = l.end === '사망' && m.kills.find((x) => x[3] === l.who && x[0] >= l.t);
-    if (r) add(r[0], 'revive', -side(l.who), `${n(r[1])} → ${n(l.who)} 부활`, `기절 ${Math.round(l.took)}초`);
+    if (r) add(r[0], 'revive', -side(l.who), `${n(r[1])} → ${n(l.who)} 부활`, `기절 ${Math.round(l.took)}초`, undefined, { a: r[1], v: l.who, tag: '부활' });
     if (k) kill(k[0], k[1], k[3], m.cause(k[4], k[5]), k[7]);
   }
   const end = Math.max(f.t1, ...out.map((x) => x.t));
@@ -248,7 +284,9 @@ export function rotations(m, team) {
     const blue = m.dmg.filter((d) => d[0] >= c.t && d[0] < next && live.includes(d[2]) && m.strings[d[4]] === 'Damage_BlueZone').reduce((a, d) => a + d[3] / 10, 0);
     const ride = live.some((p) => m.tracks[p].some((q) => q.t >= c.t && q.t < close && q.st & 1));
     const rel = end ? Math.hypot(end.x - c.x, end.y - c.y) / c.r : null;
-    return { n: c.n, t: c.t, from: c.from, to: c.to, gap, move, first, last, spare: last !== null && c.to ? (c.to - last) / 10 : null, blue: Math.round(blue), ride, rel, place: rel === null ? null : rel > 1 ? '서클 밖' : rel > 0.66 ? '외곽' : rel > 0.33 ? '중간' : '중앙', near: others.filter((o) => o.d <= 300).length, nearest: others[0] ?? null, alive: live.length, left: left.length, teams: m.teams.filter((x) => x.members.some((p) => m.alive(p, c.t))).length };
+    // 자기장이 멈춘 때의 팀별 자리(원 중심 0,0, 반지름 1)
+    const spots = m.teams.flatMap((x) => { const p = m.center(x.members.filter((q) => m.alive(q, close)), close); return p ? [{ team: x.id, x: (p.x - c.x) / c.r, y: (p.y - c.y) / c.r }] : []; });
+    return { spots, n: c.n, t: c.t, from: c.from, to: c.to, gap, move, first, last, spare: last !== null && c.to ? (c.to - last) / 10 : null, blue: Math.round(blue), ride, rel, place: rel === null ? null : rel > 1 ? '서클 밖' : rel > 0.66 ? '외곽' : rel > 0.33 ? '중간' : '중앙', near: others.filter((o) => o.d <= 300).length, nearest: others[0] ?? null, alive: live.length, left: left.length, teams: m.teams.filter((x) => x.members.some((p) => m.alive(p, c.t))).length };
   }).filter(Boolean);
 }
 

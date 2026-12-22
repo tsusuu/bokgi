@@ -65,3 +65,16 @@ export const METRICS = [['순위', (p) => p.r, true], ['킬', (p) => p.k], ['딜
 export const floorOf = (rp) => FLOORS.findLast(([, f]) => rp >= f) ?? FLOORS[0];
 // 평균보다 10% 넘게 좋으면 1, 나쁘면 -1
 export const versus = (v, avg, low) => { const d = (v - avg) * (low ? -1 : 1); return Math.abs(d) <= avg * 0.1 ? 0 : Math.sign(d); };
+
+// ── 자동 준비(find.js)와 첫 화면 요약의 계산 ──
+// 새 판(오래된 것부터, 10판까지). list는 새 판부터 온다. 아는 판보다 앞에 있는 것만 새 판이고, tried는 받다가 실패해 다시 해 볼 판
+export function unseen(list, known, tried = new Map()) {
+  const cut = list.findIndex((id) => known.includes(id));
+  return list.filter((id, i) => !known.includes(id) && (cut < 0 || i < cut || tried.has(id))).slice(0, 10).reverse();
+}
+// 마지막으로 게임한 날과 그 전 매치. 하루는 아침 6시에 바뀐다(자정을 넘긴 판도 같은 날). 전 매치는 그날 한 종류(경쟁전·일반전)만
+export const dayKey = (t) => new Date(t - 6 * 3600_000).toDateString();
+export function lastDay({ rows, points }) {
+  const l = rows.filter((g) => ['competitive', 'official'].includes(g.info.type) && g.info.rank).sort((a, b) => b.at - a.at), key = l.length && dayKey(l[0].at), day = l.filter((g) => dayKey(g.at) === key), kinds = day.map((g) => g.info.type), rp = points.filter((p) => dayKey(p.at) === key);
+  return day.length ? { at: l[0].at, day, before: l.filter((g) => !day.includes(g) && kinds.includes(g.info.type)), rp: rp.length ? rp.reduce((n, p) => n + p.delta, 0) : null } : null;
+}
