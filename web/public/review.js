@@ -20,7 +20,7 @@ export const PLACE = [10, 6, 5, 4, 3, 2, 1, 1];
 
 export class Match {
   constructor(p) {
-    Object.assign(this, { v: p.v, id: p.id, map: p.map, at: p.at, mode: p.mode, type: p.type, players: p.players, names: p.strings.map((x) => (x ? label(x) : '')), strings: p.strings });
+    Object.assign(this, { v: p.v, aimed: !!p.aimed, id: p.id, map: p.map, at: p.at, mode: p.mode, type: p.type, players: p.players, names: p.strings.map((x) => (x ? label(x) : '')), strings: p.strings });
     [this.mapName, this.size, this.mapFile] = MAPS[p.map] ?? [p.map, 8160, null];
     const back = (rows) => { let t = 0; return rows.map(([d, ...r]) => [t += d, ...r]); };
     for (const k of ['zones', 'phases', 'shots', 'dmg', 'knocks', 'kills', 'revives', 'throws', 'uses', 'items', 'wears', 'rides', 'drops', 'armor', 'cars']) this[k] = back(p[k]);

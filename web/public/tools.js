@@ -1,10 +1,12 @@
 // 편의기능 탭: 도구 목록과 지도. 화면 조각(h, svg 등)은 app.js가 넘겨준다
 import { SPOTS } from './spots.js';
 import { gcoinPlan, gcoinRate, PACKS, MAX_COIN } from './gcoin.js';
-import { fit, tierOf, bandOf, climb, TOP } from './rp.js';
+import { fit, tierOf, bandOf, climb, forecast, bell, levers, TOP } from './rp.js';
 import { PLACE, MAPS } from './review.js';
 import { READY, N, heights, unpack } from './mortar.js';
-import { MID, extend, jump, locate, route, FAR, KEYS, SKY, SKIES, sooner } from './flight.js';
+import { MID, blue, extend, jump, locate, ring, route, FAR, KEYS, SKY, SKIES, sooner } from './flight.js';
+import { RADII, CROWD, GAMES, LAND, WHY, guess, heat, nexts, share, terrain, tint } from './odds.js';
+import { WHYS } from './deaths.js';
 import { pace, roads, byCar, onFoot, SPEED, TIERS } from './drive.js';
 
 const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -61,8 +63,10 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     event: ['이벤트·상점', '#ff8a7a', 'M4 5h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM5 10v9h14v-9zM7 2h2v3H7zM15 2h2v3h-2zM7 12h4v4H7z', (at) => { dates(at); load().then(() => dates(at, true)); }],
     goal: ['목표 티어', '#f7b52c', 'M5 2h2v20H5zM8 3h12l-3 5 3 5H8z', goals],
     table: ['점수 기준표', '#7fb4ff', 'M3 13h4v8H3zM10 8h4v13h-4zM17 3h4v18h-4z', { to: () => 'rp' }],
+    top: ['랭킹', '#ffb86b', 'M3 7l5 4 4-7 4 7 5-4-2 11H5zM5 19h14v2H5z', (at) => { ladder(at); }],
     mortar: ['박격포', '#a5d86b', 'M3 19h18v2H3zM14.500 3l4 2.300-6.600 11.200H15V18H5v-1.500h2.900zM5.500 3.500l1 2 2 1-2 1-1 2-1-2-2-1 2-1z', (at) => at.append(guns())],
     drop: ['낙하지점', '#69d2e7', 'M12 2C6 2 2 6 2 11h20c0-5-4-9-10-9zM3 12l8 6h2l8-6h-2l-7 4.500L5 12zM10 19h4v3h-4z', landing],
+    zone: ['자기장 생존율', '#ffb155', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 4.500a7.500 7.500 0 1 1 0 15 7.500 7.500 0 0 1 0-15zM14 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', zones],
     draw: ['운짱 뽑기', '#c9a6ff', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 4.500a7.500 7.500 0 1 1 0 15 7.500 7.500 0 0 1 0-15zM4.600 10.500h14.800v3H13.500v5.800h-3v-5.800H4.600z', drivers],
     team: ['팀 나누기', '#ff9fd0', 'M8 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM2.500 19c0-4 2.500-7 5.500-7s5.500 3 5.500 7zM17 5a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM15 19h6.500c0-3.500-2-6-4.500-6-1 0-1.900.4-2.700 1.100.5 1.400.7 3 .7 4.900z', teams],
     cup: ['대회 점수', '#ffd86b', 'M7 3h10v2h4c0 4-1.500 6.500-4.600 7-.8 1.600-2 2.600-3.400 2.900V18h4v3H7v-3h4v-3.100c-1.400-.3-2.600-1.300-3.400-2.900C4.500 11.500 3 9 3 5h4zM5.300 7c.3 1.500.9 2.400 1.800 2.800L7 7zM18.700 7H17l-.1 2.800c.9-.4 1.500-1.300 1.800-2.800z', cups],
@@ -72,12 +76,24 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
   const art = (d) => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, path(d, 'currentColor', { 'fill-rule': 'evenodd' }));
   function home() {
     const maps = h('section.map-row', { 'aria-label': '지도' });
-    const tiles = h('section.apps', { 'aria-label': '도구' }, Object.entries(APPS).map(([id, [name, color, d, run]]) => h('button.shot', { style: `--k:${color}`, onclick: (e) => enter(e.currentTarget, run.to ? run.to() : `tools/${id}`) }, h('.pic'), art(d), h('b', {}, name))));
+    // 자주 쓰는 기능은 맵 아래 따로. 순서는 끌어서 바꾸고, 두 묶음 사이로 끌면 지정·해제도 된다. PC에만 남긴다
+    let held = null; const has = (id) => Object.hasOwn(APPS, id), sorted = () => { const on = box('tools', []).filter(has); return [on, [...new Set([...box('toolsRest', []), ...Object.keys(APPS)])].filter((id) => has(id) && !on.includes(id))]; };
+    const group = (name) => h('section.apps', { 'aria-label': name, ondragover: over, ondrop: () => { if (held) [localStorage.tools, localStorage.toolsRest] = [often, rest].map((g) => JSON.stringify([...g.querySelectorAll('.tile')].map((t) => t.dataset.id))); } });
+    const over = (e) => {
+      if (!held) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+      const at = e.target.closest('.tile'), g = e.currentTarget;
+      if (!at) { if (held.parentNode !== g) g.append(held); } else if (at !== held) at[held.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_FOLLOWING ? 'after' : 'before'](held);
+    };
+    const often = group('자주 쓰는 기능'), rest = group('다른 기능');
+    const fill = () => { const lists = sorted(), some = lists[0].length > 0; [often, rest].forEach((g, i) => g.replaceChildren(...(some ? [h('h2', {}, g.getAttribute('aria-label'))] : []), ...lists[i].map((id) => tile(id, !i)))); often.hidden = !some; };
+    const mark = (id) => { const [on] = sorted(); localStorage.tools = JSON.stringify(on.includes(id) ? on.filter((x) => x !== id) : [...on, id]); swap(() => { fill(); document.querySelector(`[data-id=${id}] .star`)?.focus(); }); };
+    const tile = (id, on) => { const [name, color, d, run] = APPS[id]; return h('.tile', { 'data-id': id, style: `--k:${color}`, draggable: 'true', ondragstart: (e) => { held = e.currentTarget; e.dataTransfer.setData('x-tool', id); e.dataTransfer.effectAllowed = 'move'; setTimeout(() => held?.classList.add('held')); }, ondragend: () => { held = null; fill(); } }, h('button.shot', { onclick: (e) => enter(e.currentTarget, run.to ? run.to() : `tools/${id}`) }, h('.pic'), art(d), h('b', {}, name)), h('button.star', { 'aria-label': `${name} 자주 쓰는 기능`, 'aria-pressed': on, title: on ? '자주 쓰는 기능 해제' : '자주 쓰는 기능', onclick: () => mark(id) })); };
+    fill();
     mapRow(maps); const old = info; load().then(() => { if (info !== old) mapRow(maps); });
     return swap(() => {
       if (location.hash !== '#tools') return;
-      app.replaceChildren(hub(nav(), h('.home.kit-home', {}, title('tools'), maps, tiles)));
-      scrollTo(0, 0); rise([...maps.querySelectorAll('.shot'), ...tiles.children]);
+      app.replaceChildren(hub(nav(), h('.home.kit-home', {}, title('tools'), maps, often, rest)));
+      scrollTo(0, 0); rise([...maps.querySelectorAll('.shot'), ...often.querySelectorAll('.tile'), ...rest.querySelectorAll('.tile')]);
     });
   }
   // 도구 하나. 끝낼 때 부를 함수를 준다
@@ -103,6 +119,23 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     const now = Date.now(), list = (info?.dates ?? []).filter((d) => d.end > now).sort((a, b) => (a.start > now) - (b.start > now) || (a.start > now ? a.start - b.start : a.end - b.end));
     at.replaceChildren(...list.map((d) => { const soon = d.start > now, ms = (soon ? d.start : d.end) - now; return h(`a${soon ? '.soon' : ms < 2 * DAY ? '.last' : ''}`, { href: `https://pubg.com${d.url}`, target: '_blank', rel: 'noreferrer', title: `${new Date(d.start).toLocaleString('ko-KR')} ~ ${new Date(d.end).toLocaleString('ko-KR')}` }, h('b', {}, d.kind === 'maint' ? '점검' : d.title), h('span', {}, soon ? `${left(ms)} 뒤` : left(ms))); }), ...(list.length ? [] : [h('p.dim', {}, info ? '진행 중 없음' : done ? trouble('불러오기 실패', 8, bad) : '불러오는 중')]));
   }
+  // 아시아 경쟁전 상위 500위. 누르면 그 사람의 매치 목록. 나와 즐겨찾기는 색을 넣고 맨 위에 한 번 더 보인다
+  let top = null;
+  async function ladder(at) {
+    at.replaceChildren(h('p.dim', {}, '불러오는 중'));
+    if (!(top && Date.now() - top.got < 600_000)) {
+      const r = await find.board();
+      if (!r.rows) return void at.replaceChildren(h('p.dim', {}, r.wait ? `${r.wait}초 후 다시` : trouble('불러오기 실패', 8, r)));
+      if (!r.rows.length) return void at.replaceChildren(h('p.dim', {}, '순위 수집 중'));
+      top = { ...r, got: Date.now() };
+    }
+    const us = new Set([find.mine(), ...find.stars()]), num = (v) => v.toLocaleString('ko-KR'), per = (a, b, d) => (b ? (a / b).toFixed(d) : '-');
+    const row = ([rank, name, rp, games, wins, dmg, kills]) => h(`button.${us.has(name) ? 'us' : 'they'}`, { 'data-n': name.toLowerCase(), onclick: () => { location.hash = `p/${encodeURIComponent(name)}`; } }, h('i', {}, rank), h('b', {}, name), ...[num(rp), num(games), games ? `${per(wins * 100, games, 1)}%` : '-', num(dmg), per(kills, games, 2)].map((v) => h('span', {}, v)));
+    const list = h('div', {}, top.rows.map(row)), pinned = h('.pinned', {}, top.rows.filter((r) => us.has(r[1])).map(row)), none = h('p.none', { hidden: true, role: 'status' }, '500위 안에 없음');
+    const only = (e) => { const v = e.target.value.trim().toLowerCase(); let n = 0; for (const el of list.children) n += !(el.hidden = !el.dataset.n.includes(v)); pinned.hidden = !!v; none.hidden = n > 0; };
+    at.replaceChildren(h('.ladder', {}, h('.lookup', {}, h('input', { type: 'search', placeholder: '닉네임', 'aria-label': '랭킹에서 닉네임 찾기', spellcheck: 'false', oninput: only }), h('small', {}, `아시아 스쿼드 · ${new Date(top.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })} 기준`)),
+      h('.cols', {}, ['순위', '닉네임', '점수', '판', '승률', '평균 딜량', '판당 킬'].map((t) => h('span', {}, t))), pinned, list, none));
+  }
   // 등락 추정(rp.js). 등수·킬·어시스트별 표와 그래프는 점수 기준표(app.js rpPage)에 있다
   let model = null;
   const upTo = (n) => [...Array(n + 1).keys()].map((i) => [i, i === n ? `${i}+` : i]);
@@ -121,15 +154,65 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     num.oninput = () => { const v = Number(num.value.replace(/[\s,]/g, '')), ok = Number.isInteger(v) && v >= 1000 && v <= 9999; num.setAttribute('aria-invalid', !ok); if (ok) { const t = num.value; set(v); num.value = t; pick(v); } };
     return { el: h('.set.score', {}, num, bar, tier), set };
   }
+  // 하락세일 때 보일 것. FIX: 점수로 잰 것(rp.js의 levers) [이름, 그런 판, 그랬다면], TIPS: 죽은 상황마다 할 일
+  const FIX = { exit: ['초반 탈락 줄이기', '11등 아래', '10등이면'], place: ['후반까지 살아남기', '5~10등', '4등이면'], kill: ['0킬 판 줄이기', '0킬', '1킬이면'], assist: ['팀 교전에 함께 쏘기', '0어시', '1어시면'] };
+  const TIPS = { cross: '한 방향만 열린 엄폐물에서 교전', third: '교전이 끝나면 바로 자리 옮기기', late: '자기장이 줄기 전에 먼저 이동', apart: '팀원과 80m 안에서 교전', alone: '교전을 피하고 순위 챙기기', burst: '첫 발을 맞으면 반격보다 엄폐 먼저', far: '트인 곳에서 멈추지 않기', nade: '들킨 엄폐물에 오래 있지 않기', car: '적 근처에 닿기 전에 내리기', early: '덜 붐비는 곳에 낙하' };
+  const plus = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('ko-KR')}`;
+  // 시즌 마무리 예상. 지금 점수나 목표가 바뀌면 set(점수, 목표)을 부른다
+  function ending(name, model) {
+    const box = h('section.ending', { 'aria-live': 'polite' }), curve = h('.bell'), on = () => !gone, say = (...kids) => box.replaceChildren(h('h2', {}, '시즌 마무리 예상'), h('p.dim', {}, ...kids)); let gone = false, s, aim, timer, data = null, ends = [], why = null, mine = 0;
+    // 시즌 끝 점수의 정규분포. 칠한 곳이 80% 신뢰구간, 세로줄은 지금 점수와 목표. 그래프에서 먼 목표는 화살표로만
+    const odds = () => {
+      if (!ends.length) return;
+      const W = 564, H = 190, T = 40, B = 146, { mid, sd } = bell(ends), num = (v) => Math.round(v).toLocaleString('ko-KR'), seen = (v) => Math.abs(v - mid) <= 5 * sd, wide = [s, aim].filter(seen);
+      const lo = Math.min(mid - 3.2 * sd, ...wide) - sd * .3, hi = Math.max(mid + 3.2 * sd, ...wide) + sd * .3, X = (v) => (v - lo) / (hi - lo) * W, Y = (v) => B - Math.exp(-(((v - mid) / sd) ** 2) / 2) * (B - T), low = mid - 1.2816 * sd, high = mid + 1.2816 * sd;
+      const line = (from, to) => Array.from({ length: 81 }, (_, i) => from + (to - from) * i / 80).map((v) => `${X(v).toFixed(1)} ${Y(v).toFixed(1)}`).join('L'), text = (x, y, t, cls, end = 'middle') => svg('text', { x, y, class: cls, 'text-anchor': end }, t);
+      const step = X(lo + 100) > 62 ? 100 : 400, cuts = []; for (let v = Math.ceil((lo - 1000) / step) * step + 1000; v < hi; v += step) if (v >= 1000 && v <= 3400) cuts.push(v); // 400점마다면 티어가 바뀌는 곳(1000, 1400…)
+      const over = Math.max(1, Math.min(99, Math.round(ends.filter((x) => x >= aim).length / ends.length * 100))), flag = (v, y, t, cls) => { const x = X(v); return [seen(v) && svg('path', { class: cls, d: `M${x} ${y + 5}V${B}` }), text(Math.max(4, Math.min(W - 4, x)), y, t, cls, x < 60 ? 'start' : x > W - 60 ? 'end' : 'middle')]; };
+      const names = [lo, ...cuts, hi].map((v, i, l) => l[i + 1] && [v, l[i + 1]]).filter((x) => x && X(x[1]) - X(x[0]) > 58);
+      curve.replaceChildren(svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `시즌 끝 점수 분포. 80% 신뢰구간 ${num(low)}~${num(high)}점, 목표 ${num(aim)}점 이상 확률 ${over}%` },
+        ...cuts.map((v) => svg('path', { class: 'grid', d: `M${X(v)} ${T}V${B}` })), svg('path', { class: 'sure', d: `M${X(low)} ${B}L${line(low, high)}L${X(high)} ${B}Z` }), svg('path', { class: 'curve', d: `M${line(lo, hi)}` }), svg('path', { class: 'base', d: `M0 ${B}H${W}` }),
+        text(X(mid), B - 12, '80% 신뢰구간', 'mid'), text(X(low), B + 16, num(low), 'edge'), text(X(high), B + 16, num(high), 'edge'), ...names.map(([a, z]) => text((X(a) + X(z)) / 2, B + 36, step === 100 ? tierOf((a + z) / 2).sub : tierOf((a + z) / 2).tier, 'tier')),
+        ...(seen(s) ? flag(s, 30, '지금', 'now') : []), ...flag(aim, 12, `${seen(aim) ? '' : aim < mid ? '← ' : ''}목표 이상 ${over}%${!seen(aim) && aim > mid ? ' →' : ''}`, 'goal').filter(Boolean)));
+    };
+    function draw() {
+      if (!data || gone) return;
+      const { games } = data, days = (info?.season - Date.now()) / DAY; ends = [];
+      if (!(days > 0)) return say('시즌 끝 날짜를 아직 모름');
+      if (games.length < 5) return say(`최근 14일 경쟁전 ${games.length}판, 5판부터 표시`);
+      const n = Math.round(games.length / 14 * days), pool = games.slice(0, 30); ends = forecast(model, s, pool, n);
+      const mid = Math.round(bell(ends).mid), num = (v) => v.toLocaleString('ko-KR'), last = pool.slice(0, 10), sum = last.reduce((a, g) => a + (g.delta ?? model.at(s, g.rank, g.kills, g.assists)), 0), down = sum < 0 || mid < s;
+      if (n) odds(); else curve.replaceChildren();
+      box.replaceChildren(h('h2', {}, '시즌 마무리 예상'),
+        h('.answer', {}, h('b', {}, num(mid)), h('b.rank', {}, tierOf(mid).sub), h('small', {}, `${plus(mid - s)}점`)),
+        curve, ...(down ? fixes(pool, `최근 ${last.length}판 ${last.every((g) => g.delta != null) ? '' : '약 '}${plus(sum)}점`) : []));
+    }
+    function fixes(pool, now) {
+      const l = levers(model, s, pool).slice(0, 2), n = new Map(); for (const w of (why ?? []).flatMap((x) => x.why)) if (TIPS[w]) n.set(w, (n.get(w) ?? 0) + 1);
+      const top = [...n].filter(([, c]) => c > 1).sort((a, b) => b[1] - a[1]).slice(0, 2);
+      return [h('h3', {}, '하락세에서 고칠 것', h('small', {}, now)),
+        h('ul', {}, ...l.map(({ key, n: c, gain }) => h('li', {}, h('b', {}, FIX[key][0]), h('span', {}, `${FIX[key][1]} ${c}판, ${FIX[key][2]}`), h('b', {}, `판당 +${gain}`))), ...top.map(([w, c]) => h('li', {}, h('b', {}, WHYS[w]), h('span', {}, TIPS[w]), h('b', {}, `${why.length}판 중 ${c}판`))))];
+    }
+    const losses = (pool) => pool.filter((g) => (g.delta ?? model.at(s, g.rank, g.kills, g.assists)) < 0).map((g) => g.id);
+    const read = async () => { const l = await find.whys(data.id, losses(data.games.slice(0, 30)), on); if (gone) return; why = l; draw(); };
+    async function start() {
+      const my = ++mine; say('최근 14일 경쟁전 불러오는 중');
+      const [r] = await Promise.all([find.myGames(name, on).catch((e) => (console.error(e), { failed: 0 })), load()]); if (gone || my !== mine || r.stopped) return;
+      if (!r.games) return say(...(r.wait || r.busy ? ['조회 대기, 1분 뒤 다시 불러오기'] : r.none ? ['닉네임을 못 찾음'] : trouble('불러오기 실패', 13, r)));
+      data = r; why = null; draw(); if (r.games.length >= 5) await read();
+    }
+    return { el: box, start, set(score, goal) { const same = s === score; s = score; aim = goal; if (same) return odds(); clearTimeout(timer); timer = setTimeout(draw, 150); }, end() { gone = true; clearTimeout(timer); } };
+  }
   // 지금 점수에서 이 성적을 이어 가면 목표까지 몇 판인지. 지금 점수는 '나'의 것을 불러오고, 손으로 고치면 그 값을 쓴다
-  async function goals(at) {
+  function goals(at) { let end = null, gone = false; goal(at).then((f) => { end = f; if (gone) end?.(); }); return () => { gone = true; end?.(); }; }
+  async function goal(at) {
     if (!await guessing(at)) return;
     let s = Number(localStorage.rp) || 2500, aim = Number(localStorage.aim) || 0, rank = 4, k = 2, a = 1, turn = 0;
-    const place = h('output'), out = h('.answer', { 'aria-live': 'polite' }), from = h('p.dim.from', { 'aria-live': 'polite' }), name = find.self();
+    const place = h('output'), out = h('.answer', { 'aria-live': 'polite' }), from = h('p.dim.from', { 'aria-live': 'polite' }), name = find.self(), last = name ? ending(name, model) : null;
     const now = score('지금 점수', (v) => { turn++; s = v; localStorage.rp = v; note('직접 입력'); paint(); }), to = score('목표 점수', (v) => { aim = v; localStorage.aim = v; paint(); });
-    const note = (...kids) => from.replaceChildren(h('span', {}, ...kids), name && h('button', { onclick: mine }, '다시 불러오기'));
+    const note = (...kids) => from.replaceChildren(h('span', {}, ...kids), name && h('button', { onclick: () => { mine(); last.start(); } }, '다시 불러오기'));
     const paint = () => {
-      const goal = aim || bandOf(s) + 100; to.set(goal); place.replaceChildren(h('b', {}, `${rank}등`)); // 목표를 정하기 전에는 바로 위 단계
+      const goal = aim || bandOf(s) + 100; to.set(goal); place.replaceChildren(h('b', {}, `${rank}등`)); last?.set(s, goal); // 목표를 정하기 전에는 바로 위 단계
       const { n, x } = climb(model, s, goal, rank, k, a), need = [...Array(16).keys()].map((i) => i + 1).findLast((r) => model.at(x, r, k, a) > 0);
       out.replaceChildren(...(s >= goal ? [h('b', {}, '목표 도달')] : x >= goal ? [h('b', {}, `${n}판`), h('small', {}, `판당 +${Math.round((x - s) / n)}`)] : [h('b', {}, `${x}점에서 멈춤`), h('small', {}, need ? `${need}등까지 오름` : '')]));
     };
@@ -141,8 +224,9 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
       if (r.rp) { take(r.rp); return note(`${name} 경쟁전 점수`); }
       note(...(old?.rounds ? [`${name} 지난번 점수`] : r.wait || r.busy ? ['조회 대기, 1분 뒤 다시'] : r.none ? [`${name} 닉네임을 못 찾음`] : r.failed !== undefined ? trouble('불러오기 실패', 13, r) : [`${name} 이번 시즌 경쟁전 기록 없음`]));
     }
-    at.replaceChildren(odds('점수', now.el), from, odds('목표', to.el), odds('등수', h('.set', {}, slide('평균 등수', 1, 16, 1, rank, (v) => { rank = v; paint(); }), place)), odds('킬', seg('킬', upTo(TOP.kills), k, (v) => { k = v; paint(); })), odds('어시', seg('어시스트', upTo(TOP.assists), a, (v) => { a = v; paint(); })), out);
-    take(s); if (name) mine(); else note('내 전적에서 자동 새로고침을 켜면 점수를 불러옴');
+    at.replaceChildren(odds('점수', now.el), from, odds('목표', to.el), odds('등수', h('.set', {}, slide('평균 등수', 1, 16, 1, rank, (v) => { rank = v; paint(); }), place)), odds('킬', seg('킬', upTo(TOP.kills), k, (v) => { k = v; paint(); })), odds('어시', seg('어시스트', upTo(TOP.assists), a, (v) => { a = v; paint(); })), out, last?.el ?? '');
+    take(s); if (name) { mine(); last.start().catch(console.error); } else note('내 전적에서 자동 새로고침을 켜면 점수와 시즌 예상을 보임');
+    return last?.end;
   }
   // 이름 목록. 운짱 뽑기와 팀 나누기가 같이 쓴다
   function crewBox(max, act, run) {
@@ -229,7 +313,20 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     const eye = setInterval(look, 10_000); off.addEventListener('abort', () => clearInterval(eye)); document.addEventListener('visibilitychange', look, { signal: off }); look();
   }
   // ── 디스코드로 로그인 ── 브라우저에서 한 번 확인하면 앱과 웹이 함께 로그인된다
-  const link = () => h('button', { onclick: () => linking(), title: find.linked() ? '디스코드 로그인' : null }, find.linked()?.name ?? '디스코드로 로그인');
+  // 오른쪽 위: 디스코드 이름과 작동하는 서버. 서버를 누르면 바꿀 수 있는 목록이 펼쳐진다
+  const guild = async (id) => { find.keep({ ...find.linked(), guild: id }); const r = await find.ask('me'); if (r.name) find.keep({ ...find.linked(), pubg: r.pubg }); again(); };
+  const link = () => {
+    const l = find.linked(), g = l?.guilds?.find((x) => x.id === l.guild), who = h('button', { onclick: () => linking(), title: l ? '디스코드 로그인' : null }, l?.name ?? '디스코드로 로그인');
+    if (!g?.name) return who;
+    const shut = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !menu.contains(e.target) && e.target !== at) { menu.remove(); at.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', shut); removeEventListener('keydown', shut); } };
+    const menu = h('.guild-menu', { role: 'menu' }, l.guilds.map((x) => h('button', { role: 'menuitemradio', 'aria-checked': x.id === g.id, onclick: () => { menu.remove(); if (x.id !== g.id) guild(x.id); } }, x.name)));
+    const at = h('button.guild-name', { 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: '작동할 서버', onclick: () => {
+      if (menu.isConnected) return shut({ type: 'keydown', key: 'Escape' });
+      menu.style.left = `${at.offsetLeft}px`; at.after(menu); at.setAttribute('aria-expanded', 'true'); menu.querySelector('[aria-checked=true]')?.focus();
+      addEventListener('pointerdown', shut); addEventListener('keydown', shut);
+    } }, g.name);
+    return [who, at];
+  };
   // 브라우저가 디스코드 확인을 마치고 bokgi://open/link-<c>로 이 앱을 열면 여기로 온다. 앱이 가진 열쇠를 내야 연결된다
   async function finish(c) {
     location.replace('#tools');
@@ -274,15 +371,92 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
   // 낙하지점: 게임 지도 캡처에서 비행기 경로를 읽고, 누른 곳에 가장 빨리 닿는 뛰어내릴 곳을 보인다. 경로는 끌어서 그리거나 고칠 수도 있다
   const pixels = (pic, [x, y, side], n) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(pic, x, y, side, side, 0, 0, n, n); return { data: g.getImageData(0, 0, n, n).data, w: n, h: n }; };
   const picture = async (url) => createImageBitmap(await (await fetch(url)).blob());
-  async function readShot(file) {
+  // 캡처가 어느 맵의 어디인지 찾고, 같은 자리의 앱 지도를 나란히 준다
+  async function onMap(file) {
     const pic = await createImageBitmap(file), side = Math.min(pic.width, pic.height), square = [(pic.width - side) / 2, (pic.height - side) / 2, side], small = {};
     await Promise.all(Object.entries(places).filter(([, p]) => p.pic).map(async ([m, p]) => { const b = await picture(`maps/${p.pic}_s.webp`); small[m] = pixels(b, [0, 0, b.width], b.width); }));
     const at = locate(pixels(pic, square, 480), small); if (!at) return null;
-    const big = await picture(`maps/${places[at.map].pic}.webp`), k = big.width, r = route(pixels(pic, square, 1000).data, pixels(big, [at.x * k, at.y * k, at.v * k], 1000).data, 1000);
-    if (!r) return { map: at.map };
+    const big = await picture(`maps/${places[at.map].pic}.webp`), k = big.width;
+    return { at, shot: pixels(pic, square, 1000).data, ref: pixels(big, [at.x * k, at.y * k, at.v * k], 1000).data };
+  }
+  async function readShot(file) {
+    const o = await onMap(file); if (!o) return null;
+    const { at } = o, r = route(o.shot, o.ref, 1000); if (!r) return { map: at.map };
     // 확대한 지도에서 화면 끝에 걸린 쪽은 잘린 것이라 이어 준다
     const cut = r.line.map((p) => at.v < .95 && p.some((v) => v < .03 || v > .97));
     return { map: at.map, line: extend(r.line.map(([x, y]) => [at.x + x * at.v, at.y + y * at.v]), cut) };
+  }
+  // 자기장 생존율: 그 자리에 있던 팀이 다음 원까지 살아남을 확률을 맵 전체에 축구 히트맵처럼 겹친다. 원은 색에 영향을 주지 않고, 캡처를 넣으면 읽은 블루존과 흰 원을 선으로 겹치고 그 안의 좋은 자리를 고른다. 지도를 눌러 우리 자리를 찍으면 남은 사람 수, 지형, 자리로 승리 확률을 낸다. 계산은 모두 이 PC에서, 누를 때만 한다
+  const wide = () => lead(READY.map((k) => MAPS[k][0])).filter((m) => places[m]?.pic); // 칸 점수를 잰 맵
+  function zones(at) {
+    let map = wide()[0] ?? '에란겔', n = 3, men = 4, left = CROWD[2], circle = null, zone = null, squad = [], turn = 0, hot = null; const ground = {}; // 캡처에서 읽은 circle(흰 원)과 zone(블루존), 찍은 우리 자리 squad: m. left: 남은 사람(우리 포함)
+    const world = svg('g', {}), layer = svg('svg', { role: 'img' }, world), img = h('.pic'), tip = h('.spot-tip', { hidden: true }), field = h('.field.dropmap.zonemap', {}, img, layer, tip), out = h('.answer', { 'aria-live': 'polite' }), more = h('.jump-plan'), sets = h('.zone-sets'), crowd = h('.zone-sets'), maps = h('.maps', { role: 'group', 'aria-label': '맵' });
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) take(file.files[0]); file.value = ''; } }), wipe = h('button.btn', { onclick: () => { turn++; circle = zone = null; squad = []; cam.go({ x: .5, y: .5, z: 1 }); solve(); } }, '초기화');
+    let k = 1; const cam = camera(field, () => { const { w, h: hh } = cam.size(), { x, y, z } = cam.v, s = cam.side() / 1000, by = `translate(${w / 2 - x * s * 1000}px, ${hh / 2 - y * s * 1000}px) scale(${s})`; img.style.transform = world.style.transform = by; k = .76 / (s || 1); layer.style.setProperty('--k', k); });
+    const side = () => places[map].side, u = (v) => (v / side() * 1000).toFixed(2), pct = (v) => `${Math.round(v * 100)}%`, say = (big, little) => { more.replaceChildren(); out.replaceChildren(h('b', {}, big), h('small', {}, little)); };
+    const pin = (p, ...kids) => svg('g', { transform: `translate(${u(p[0])} ${u(p[1])})` }, svg('g', { class: 'fix' }, ...kids));
+    function land() {
+      const my = map; if (my in ground) return; ground[my] = null;
+      unpack(`maps/${places[my].pic}_z.webp`).then((b) => { ground[my] = terrain(b); if (my === map) solve(); }, (e) => { console.error(e); delete ground[my]; if (my === map) say('불러오지 못함', '인터넷 연결을 확인하고 다시'); });
+    }
+    const people = (v) => { const now = h('b', {}, `${v}명`); left = v; crowd.replaceChildren(h('small', {}, '남은 사람(우리 포함) ', now), slide('남은 사람', 2, 100, 1, v, (x) => { left = x; now.textContent = `${x}명`; tell(); })); };
+    const area = () => zone ?? circle; // 블루존을 못 읽었으면 흰 원
+    function solve() {
+      land(); hot = null; const g = ground[map];
+      if (g) { const b = area(); hot = heat(n, men, g, { near: b, wide: b ? Math.max(25, Math.min(160, b.r / 14)) : 160 }); hot.url = tint(hot, hot.lo, hot.hi).toDataURL(); hot.next = circle && nexts(circle, n, { wet: g.wet }); }
+      draw();
+    }
+    const why = (k, p = hot.at(k)) => { const bits = ground[map].why[Math.floor(p[1] / 20) * LAND + Math.floor(p[0] / 20)]; return [hot.next && `다음 원 ${pct(share(p, n, hot.next))}`, ...WHY.filter((_, t) => bits >> t & 1)].filter(Boolean).join(' · '); };
+    function draw() {
+      const { pic } = places[map]; img.style.backgroundImage = `url(maps/${pic}.webp)`; layer.setAttribute('aria-label', `${map} 자기장 생존율`); tip.hidden = true; wipe.hidden = !circle && !squad.length;
+      maps.replaceChildren(h('a', { href: '#tools', 'aria-label': '편의기능' }, '←'), ...wide().map((m) => h('button', { 'aria-pressed': m === map, onclick: () => { if (m === map) return; turn++; map = m; circle = zone = null; squad = []; cam.set({ x: .5, y: .5, z: 1 }); solve(); } }, m)));
+      sets.replaceChildren(h('small', {}, '페이즈'), seg('페이즈', [1, 2, 3, 4, 5, 6, 7].map((v) => [v, v]), n, (v) => { if (v === n) return; n = v; circle = zone = null; people(CROWD[n - 1]); solve(); }), h('small', {}, '남은 팀원'), seg('남은 팀원', [1, 2, 3, 4].map((v) => [v, `${v}명`]), men, (v) => { men = v; squad = squad.slice(0, men); solve(); }));
+      if (!hot) { world.replaceChildren(); return say('불러오는 중', ''); }
+      const f = hot, line = (c, name) => (c ? [svg('circle', { cx: u(c.x), cy: u(c.y), r: u(c.r), class: name })] : []);
+      world.replaceChildren(svg('image', { href: f.url, width: 1000, height: 1000, preserveAspectRatio: 'none' }), ...line(zone, 'blue'), ...line(circle, 'white'),
+        ...f.best.map((q) => pin(f.at(q), svg('circle', { r: 4, class: 'peak' }), svg('text', { class: 'rate', y: -10 }, pct(f.s[q])))), ...squad.map((p) => pin(p, svg('circle', { r: 9, class: 'here' }))));
+      tell();
+    }
+    // 오른쪽 글: 우리 자리를 찍었으면 승리 확률, 아니면 가장 좋은 자리
+    function tell() {
+      const f = hot, k = f?.best[0], live = squad.map((p) => f?.s[f.find(...p)]); if (!f) return;
+      if (k === undefined && !squad.length) return say('추천할 자리가 없음', '원 안이 거의 물');
+      if (squad.length) { const v = guess({ n, men, left, at: squad, circle, land: ground[map] }); out.replaceChildren(h('b', {}, v < .01 ? '1% 미만' : pct(v)), h('small', {}, `승리 확률 · 우리 ${men}명, 남은 사람 ${left}명`), h('small', {}, `다음 원까지 생존 ${pct(live.reduce((a, b) => a + b, 0) / live.length)}${squad.length < men ? ` · 팀원 자리를 더 찍으면 함께 계산(${squad.length}/${men})` : ''}`)); }
+      else out.replaceChildren(h('b', {}, pct(f.s[k])), h('small', {}, `${circle ? `${zone ? '블루존' : '흰 원'} 안 가장 좋은 자리` : '맵에서 가장 좋은 자리'} · 다음 원까지 팀 생존`), h('small', {}, why(k)), h('small', {}, '지도에서 우리 팀 자리를 누르면 승리 확률'));
+      more.replaceChildren(...f.best.map((q, i) => h('button.spot-best', { onclick: () => { squad = [f.at(q)]; draw(); } }, h('i', {}, i + 1), h('b', {}, pct(f.s[q])), h('span', {}, why(q)))), h('.heat-key', {}, h('b', {}, '색: 다음 원까지 생존 확률'), h('i'), h('span', {}, `파랑, 낮음 ${pct(f.lo)}`), h('span', {}, `빨강, 높음 ${pct(f.hi)}`)),
+        h('small', {}, `실제 스쿼드 ${GAMES}판의 교전과 지형으로 추정. 적의 위치는 모름. 색에는 원을 넣지 않음`), ...(circle ? [] : [h('small', {}, '인게임 지도 Printscreen을 붙여넣으면 지금 블루존을 겹쳐 봄')]));
+    }
+    async function take(f) {
+      const my = ++turn; say('읽는 중', ''); await wait(30); let o = null; try { o = await onMap(f); } catch (e) { console.error(e); }
+      if (my !== turn) return; if (!o) return say('지도를 못 찾음', '지도를 연 화면을 캡처');
+      const { at: a } = o; if (!wide().includes(a.map)) return say('지원하지 않는 맵', `${a.map}은 잰 기록이 없음`);
+      const w = ring(o.shot, o.ref, 1000, RADII.map((r) => r / places[a.map].side / a.v * 1000)); map = a.map; circle = zone = null; squad = [];
+      if (!w) { solve(); return say('흰 원을 못 찾음', '지도를 확대해 다시 캡처하거나 페이즈를 직접 고르기'); }
+      if (w.i === 7) { solve(); return say('마지막 원', '다음 원이 없어 원은 표시하지 않음'); }
+      n = w.i + 1; people(CROWD[n - 1]); circle = { x: (a.x + w.x * a.v) * side(), y: (a.y + w.y * a.v) * side() };
+      const px = 1000 / side() / a.v, b = blue(o.shot, o.ref, 1000, { x: w.x * 1000, y: w.y * 1000, r: RADII[w.i] * px }, (n > 1 ? RADII[n - 2] : side()) * px); if (b) zone = { x: (a.x + b.x * a.v) * side(), y: (a.y + b.y * a.v) * side(), r: b.r * a.v * side() };
+      circle.r = RADII[w.i]; look(); solve();
+    }
+    const look = () => { const b = area(); cam.go(b.r >= side() / 2 ? { x: .5, y: .5, z: 1 } : { x: b.x / side(), y: b.y / side(), z: Math.max(1, Math.min(9, side() / b.r / 2.3)) }); };
+    // 누르면 우리 자리 찍기(찍은 것을 다시 누르면 지우고, 다 찍었으면 가장 가까운 것을 옮긴다), 끌면 지도 옮기기
+    const where = (e) => cam.toMap(cam.at(e)).map((v) => Math.max(0, Math.min(1, v)) * side()); let drag = null;
+    field.onpointerdown = (e) => { if (e.button) return; cam.halt(); field.setPointerCapture(e.pointerId); drag = { from: cam.at(e), v: cam.v }; };
+    field.onpointermove = (e) => {
+      const q = cam.at(e), p = where(e);
+      if (drag) {
+        tip.hidden = true; const dx = q[0] - drag.from[0], dy = q[1] - drag.from[1]; if (!drag.moved && Math.hypot(dx, dy) < 5) return; drag.moved = true;
+        field.classList.add('grab'); return cam.set({ z: cam.v.z, x: drag.v.x - dx / cam.side(), y: drag.v.y - dy / cam.side() });
+      }
+      const k = hot ? hot.find(...p) : -1; if (tip.hidden = k < 0) return;
+      tip.replaceChildren(h('em', {}, pct(hot.s[k])), ` ${why(k, p)}`); tip.style.transform = `translate(${q[0] + 14}px, ${q[1] - 40}px)`;
+    };
+    field.onpointerup = (e) => { const d = drag; drag = null; field.classList.remove('grab'); if (!d) return; if (d.moved) return; const p = where(e); if (!(hot?.find(...p) >= 0)) return; const far = squad.map((q) => Math.hypot(q[0] - p[0], q[1] - p[1])), i = far.indexOf(Math.min(...far)); if (i >= 0 && far[i] < 11 / cam.side() * side()) squad.splice(i, 1); else if (squad.length < men) squad.push(p); else squad[i] = p; draw(); };
+    field.onpointercancel = () => { drag = null; field.classList.remove('grab'); }; field.onpointerleave = () => { tip.hidden = true; };
+    const paste = (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); take(f); } else say('사진이 없음', '인게임 지도 Printscreen 후 붙여넣기'); };
+    addEventListener('paste', paste); at.classList.add('landing');
+    at.append(field, maps, h('.controls', {}, h('div', {}, out, more), sets, crowd, h('.acts', {}, h('button.go-draw', { onclick: () => file.click() }, '캡처 열기'), wipe, file)));
+    people(left); draw(); cam.watch(); land();
+    return () => { turn++; cam.end(); removeEventListener('paste', paste); };
   }
   function landing(at) {
     let map = names()[0] ?? '에란겔', line = null, goal = null, hold = null, turn = 0, pick = null, ways = null, pins = [], icons = [], tier = box('myTier', null)?.tier; const ground = {};
@@ -542,5 +716,5 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     });
     return () => { cam.end(); removeEventListener('keydown', key); };
   }
-  return { guns, home, link, login: () => linking(), finish, start, has: (m) => Object.hasOwn(APPS, m) || names().includes(m) };
+  return { guns, home, link, guild, login: () => linking(), finish, start, has: (m) => Object.hasOwn(APPS, m) || names().includes(m) };
 }

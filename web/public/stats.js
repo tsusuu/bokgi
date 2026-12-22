@@ -1,11 +1,81 @@
 // 내 통계 계산(화면은 app.js). 매치마다 brief로 줄이고 total로 합친다
-import { person } from './review.js';
+import { fights, loadout, person } from './review.js';
+import { FLOORS, METRICS, floorOf } from './rp.js';
 
-export const BRIEF = 1; // brief가 남기는 값이 바뀌면 올린다
+export const BRIEF = 2; // brief가 남기는 값이 바뀌면 올린다
+// 교전 하나를 [거리 칸, 먼저 맞혔는지, 이겼는지]로. 아무도 눕지 않은 교전은 뺀다
+const FAR = [[0, 50], [50, 100], [100, 200], [200, Infinity]];
+const bout = (f) => (f.down || f.dead ? [[FAR.findIndex(([, b]) => f.dist < b), f.opened ? 1 : 0, f.down > f.dead ? 1 : 0]] : []);
+// 교전들을 칸마다 [이긴 수, 전체]로. 순서는 거리 칸 × (먼저 맞음, 먼저 맞힘)
+const cells = (l) => { const out = FAR.flatMap(() => [[0, 0], [0, 0]]); for (const [far, first, won] of l) { const c = out[far * 2 + first]; c[0] += won; c[1]++; } return out; };
+// 기절마다 [팀원 거리 칸, 부활했는지]. 살려 줄 팀원이 없던 기절과 판이 끝나 결과를 모르는 기절은 뺀다
+const NEAR = [25, 50, 100, Infinity], tally = (l, size) => { const out = Array.from({ length: size }, () => [0, 0]); for (const [k, ok] of l) { out[k][0] += ok ? 1 : 0; out[k][1]++; } return out; };
+const downs = (fs) => tally(fs.flatMap((f) => f.lost).filter((d) => d.mate !== null && d.end !== '끝').map((d) => [NEAR.findIndex((x) => d.mate < x), d.end === '부활']), 4);
+const felled = (m, fs) => tally(fs.flatMap((f) => f.won).filter((d) => d.end !== '끝' && m.mate(d.who, d.t) !== null).map((d) => [0, d.end === '부활']), 1);
+// 다섯째 팀이 떨어져 네 팀이 남은 순간의 생존 인원(1~4)마다 [이긴 수, 전체]. 스쿼드만
+function last4(m, teams) {
+  const out = m.teams.map((t) => Math.max(...t.members.map((i) => Math.min(m.end, m.lives[i].at(-1)[1])))).sort((a, b) => b - a), at = out[4];
+  return tally(!/^squad/.test(m.mode) || m.teams.length < 9 ? [] : teams.filter((t) => t.rank <= 4).map((t) => [Math.min(4, m.aliveIn(t.id, at).length) - 1, t.rank === 1]).filter(([n]) => n >= 0), 4);
+}
+// 연사: 자동 총을 0.3초 안 간격으로 8발 넘게 쏘고 100m 안의 적을 한 발이라도 맞힌 것. 총마다 [초탄 명중, 발, 2~5발 명중, 발, 그 뒤 명중, 발]
+const AUTO = /Beryl|AUG|HK416|SCAR|ACE32|AK47|Groza|_K2|G36C|QBZ|FAMAS|M249|DP28|RPD|MG3|P90|Vector|UMP|UZI|MP5K|MP9|JS9|Bizon|Thompson/;
+function sprays(m, who) {
+  const out = {}, shots = new Map(who.map((i) => [i, []]));
+  for (const s of m.shots) if (AUTO.test(m.strings[s[2]])) shots.get(s[1])?.push(s);
+  const hit = ([t, i, , v]) => { if (v === undefined || !m.foe(i, v)) return 0; const a = m.pos(i, t), b = m.pos(v, t); return Math.hypot(a.x - b.x, a.y - b.y) < 100 ? 1 : 0; };
+  for (const l of shots.values()) {
+    let run = [];
+    const done = () => {
+      const hits = run.length < 8 ? [] : run.map(hit); if (!hits.includes(1)) return;
+      const x = out[m.names[run[0][2]]] ??= [0, 0, 0, 0, 0, 0]; hits.forEach((v, n) => { const k = n ? n < 5 ? 2 : 4 : 0; x[k] += v; x[k + 1]++; });
+    };
+    for (const s of l) { if (run.length && (s[0] - run.at(-1)[0] > 3 || s[2] !== run[0][2])) { done(); run = []; } run.push(s); }
+    done();
+  }
+  return out;
+}
+// 그 사람들이 쓴 총마다의 합과, 마지막으로 쏠 때 달려 있던 부착물(앞 글자는 SLOT의 번호)
+const SLOT = [/_Muzzle_/, /_Lower_/, /_Upper_/];
+function arsenal(m, who) {
+  const out = {}, last = new Map(); let n = 0;
+  for (const s of m.shots) last.set(`${s[1]}:${m.names[s[2]]}`, s);
+  for (const i of who) {
+    const l = person(m, i).guns.filter((g) => g.shots); if (l.length) n++;
+    for (const g of l) {
+      const s = last.get(`${i}:${g.name}`), id = m.strings[s[2]], x = out[g.name] ??= { id, users: 0, shots: 0, hits: 0, head: 0, dmg: 0, knocks: 0, parts: {} }; x.users++;
+      for (const k of ['shots', 'hits', 'head', 'dmg', 'knocks']) x[k] += g[k];
+      for (const o of loadout(m, i, s[0]).guns.find((o) => o.name === g.name)?.parts ?? []) { const k = SLOT.findIndex((re) => re.test(o.id)); if (k >= 0) x.parts[k + o.name] = (x.parts[k + o.name] ?? 0) + 1; }
+    }
+  }
+  for (const x of Object.values(out)) x.dmg = Math.round(x.dmg);
+  return { n, guns: out };
+}
+// 다시 볼 만한 장면 { t, k, who, me, n, w, d }. 눕힌 것과, 기절 없이 바로 잡은 것으로 센다
+export const SCENES = { multi: '30초 안에 3명', nade: '투척 기절', far: '300m 넘는 기절', solo: '혼자 남아 기절' };
+function scenes(m, team, me) {
+  const out = [];
+  for (const i of team) {
+    const direct = m.kills.filter((k) => k[2] === i && m.foe(i, k[3]) && !m.knocks.some((x) => x[2] === k[3] && x[0] <= k[0] && x[0] > k[0] - 1800)).map((k) => [k[0], k[4], k[5], k[7]]);
+    const l = [...m.knocks.filter((k) => k[1] === i && m.foe(i, k[2])).map((k) => [k[0], k[3], k[4], k[6]]), ...direct].sort((a, b) => a[0] - b[0]);
+    // 30초 안에 이어진 같은 종류는 한 장면
+    const add = (k, x) => { const o = out.findLast((o) => o.k === k && o.i === i); if (o && x[0] - o.t <= 300) o.n++; else out.push({ t: x[0], k, i, who: m.name(i), me: i === me, n: 1, w: m.cause(x[1], x[2]), d: x[3] }); };
+    for (let a = 0; a < l.length; a++) { const n = l.slice(a).filter((x) => x[0] <= l[a][0] + 300).length; if (n >= 3) { for (const x of l.slice(a, a + n)) add('multi', x); a += n - 1; } }
+    for (const x of l) {
+      if (/Grenade|Molotov/.test(m.strings[x[1]])) add('nade', x); else if (x[3] >= 300) add('far', x);
+      if (team.length > 1 && m.aliveIn(m.team[i], x[0]).every((j) => j === i || m.down(j, x[0]))) add('solo', x);
+    }
+  }
+  return out.map(({ i, ...x }) => x).sort((a, b) => a.t - b.t);
+}
 export function brief(m, i) {
   const p = m.players[i], x = person(m, i), item = (name) => m.strings.find((s, n) => m.names[n] === name && /^Item_Weapon_/.test(s)) ?? '';
-  return { at: m.at, map: m.map, type: m.type, rank: p.r, kills: p.k, dmg: p.dm, shots: x.shots, hits: x.hits, head: x.head,
-    guns: x.guns.filter((g) => g.shots || g.hits).map((g) => ({ ...g, id: item(g.name) })), ranges: x.ranges };
+  const mine = m.teams.find((t) => t.id === p.t), rest = m.teams.filter((t) => t !== mine), foes = rest.flatMap((t) => t.members), our = fights(m, p.t), their = rest.flatMap((t) => fights(m, t.id));
+  return { at: m.at, map: m.map, mode: m.mode, type: m.type, rank: p.r, kills: p.k, dmg: p.dm, shots: x.shots, hits: x.hits, head: x.head,
+    guns: x.guns.filter((g) => g.shots || g.hits).map((g) => ({ ...g, id: item(g.name) })), ranges: x.ranges,
+    st: METRICS.map(([, f]) => f(p) ?? 0), foes: m.type === 'competitive' ? foes.map((o) => m.players[o].a).filter((a) => /^account\./.test(a)) : [], mates: mine.members.filter((o) => o !== i).map((o) => [m.players[o].a, m.name(o)]),
+    // 우리 팀(연사는 나)과, 같은 매치의 다른 팀 모두
+    ours: cells(our.flatMap(bout)), others: cells(their.flatMap(bout)), down: [downs(our), downs(their)], fell: [felled(m, our), felled(m, their)], last: [last4(m, [mine]), last4(m, rest)],
+    spray: m.aimed ? [sprays(m, [i]), sprays(m, foes)] : null, arsenal: arsenal(m, foes), scenes: scenes(m, mine.members, i) };
 }
 const sum = (l, f) => l.reduce((a, x) => a + f(x), 0), mean = (l, f) => (l.length ? sum(l, f) / l.length : null), rate = (a, b) => (b ? a / b : null);
 // 큰 숫자이자 그래프로 고를 수 있는 것 [이름, 매치들 → 값, 보이는 꼴, 낮을수록 좋음]
@@ -29,4 +99,53 @@ export const maps = (list) => [...Map.groupBy(list, (g) => g.map)].sort((a, b) =
 export function weeks(list) {
   const monday = (t) => { const d = new Date(t - 6 * 3600_000); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.getTime(); };
   return [...Map.groupBy(list, (g) => monday(g.at))].sort((a, b) => a[0] - b[0]);
+}
+// 같이 한 사람마다의 매치들 [{ id, name, games }], 많이 한 순. 이름은 가장 최근 것
+export function mates(list, least = 3) {
+  const by = new Map();
+  for (const g of [...list].sort((a, b) => b.at - a.at)) for (const [id, name] of g.mates) { if (!by.has(id)) by.set(id, { id, name, games: [] }); by.get(id).games.push(g); }
+  return [...by.values()].filter((x) => x.games.length >= least).sort((a, b) => b.games.length - a.games.length);
+}
+// 교전 승률. 맨 앞은 모두 합친 것, 그다음 거리 칸마다 { label, ours: [먼저 맞음, 먼저 맞힘], others }. 값은 [이긴 수, 전체]
+export function bouts(list) {
+  const total = (side, first, ns) => ns.reduce(([w, n], far) => list.reduce(([a, b], g) => { const c = g[side][far * 2 + first]; return [a + c[0], b + c[1]]; }, [w, n]), [0, 0]);
+  const row = (label, ns) => ({ label, ours: [0, 1].map((k) => total('ours', k, ns)), others: [0, 1].map((k) => total('others', k, ns)) });
+  return [row('전체', FAR.map((_, n) => n)), ...FAR.map(([a, b], n) => row(b === Infinity ? `${a}m+` : `${a}~${b}m`, [n]))];
+}
+// 티어 비교에 쓸 최근 경쟁전 20판의 평균. 값의 순서는 rp.js의 METRICS
+export function lately(list, mode) {
+  const l = list.filter((g) => g.type === 'competitive' && g.mode === mode).sort((a, b) => b.at - a.at).slice(0, 20);
+  return { n: l.length, avg: l.length ? METRICS.map((_, i) => mean(l, (g) => g.st[i])) : [] };
+}
+// [내 것, 다른 팀] 칸마다의 [성공, 전체]를 매치끼리 더한다. key: down(부활한 기절)·fell(부활한 상대)·last(네 팀이 남았을 때)
+export const pairs = (list, key) => (list[0]?.[key] ?? []).map((cells, side) => cells.map((_, i) => [0, 1].map((k) => sum(list, (g) => g[key][side][i][k]))));
+export const NEARS = ['25m 안', '25~50m', '50~100m', '100m+'];
+// 연사 명중률 { name, mine: [초탄 명중, 발, 2~5발 명중, 발, 그 뒤 명중, 발], others }. 맨 앞은 모든 총을 합친 것, 그다음 내가 많이 연사한 총부터
+export function bursts(list) {
+  const zero = () => [0, 0, 0, 0, 0, 0], all = { name: '전체', mine: zero(), others: zero() }, by = new Map(), add = (a, b) => b.forEach((v, i) => { a[i] += v; });
+  for (const g of list) if (g.spray) ['mine', 'others'].forEach((side, n) => { for (const [name, v] of Object.entries(g.spray[n])) { if (!by.has(name)) by.set(name, { name, mine: zero(), others: zero() }); add(by.get(name)[side], v); add(all[side], v); } });
+  return [all, ...[...by.values()].filter((x) => x.mine[1]).sort((a, b) => b.mine[1] - a.mine[1])];
+}
+// 다른 참가자들이 쓴 총, 많이 쓴 순 { n: 총을 쏜 사람, list: [{ name, id, users, shots, hits, head, dmg, knocks, best: [총구, 손잡이, 조준경] }] }. best는 [이름, 단 사람] 또는 없음
+export function armory(list) {
+  const by = new Map();
+  for (const g of list) for (const [name, w] of Object.entries(g.arsenal.guns)) {
+    if (!w.hits) continue; // 신호탄·연막탄처럼 총알이 아닌 것
+    const x = by.get(name) ?? { name, id: w.id, users: 0, shots: 0, hits: 0, head: 0, dmg: 0, knocks: 0, parts: {} }; by.set(name, x);
+    for (const k of ['users', 'shots', 'hits', 'head', 'dmg', 'knocks']) x[k] += w[k];
+    for (const [k, n] of Object.entries(w.parts)) x.parts[k] = (x.parts[k] ?? 0) + n;
+  }
+  const best = (parts, k) => { const l = Object.entries(parts).filter(([id]) => id[0] === String(k)).sort((a, b) => b[1] - a[1])[0]; return l && [l[0].slice(1), l[1]]; };
+  return { n: sum(list, (g) => g.arsenal.n), list: [...by.values()].map(({ parts, ...x }) => ({ ...x, best: SLOT.map((_, k) => best(parts, k)) })).sort((a, b) => b.users - a.users) };
+}
+// 이어진 매치 몇 개에서 매칭된 사람들의 점수. l: find.js의 met에서 고른 것 { from, to, of: 만난 상대, all: 점수들, mine: 내 평균 점수, mid: 가운데 80%의 [아래, 위], share: FLOORS마다 몇 명 }
+export function matched(l) {
+  const all = l.flatMap((x) => x.all).sort((a, b) => a - b), at = (f) => all[Math.round((all.length - 1) * f)], when = l.map((x) => x.at);
+  return { from: Math.min(...when), to: Math.max(...when), of: sum(l, (x) => x.of), all, mine: mean(l, (x) => x.mine), mid: [at(.1), at(.9)], share: FLOORS.map(([, f]) => all.filter((s) => floorOf(s)[1] === f).length) };
+}
+// 이어서 한 몇 번째 매치인지마다의 매치들 [이름, 매치들]. 앞 매치가 시작하고 90분 안에 시작하면 이어서 한 것
+export function streaks(list, ok = () => true) {
+  const out = ['1', '2', '3', '4', '5', '6+'].map((k) => [k, []]); let n = 0, last = -Infinity;
+  for (const g of [...list].sort((a, b) => a.at - b.at)) { n = g.at - last > 90 * 60_000 ? 0 : Math.min(5, n + 1); last = g.at; if (ok(g)) out[n][1].push(g); }
+  return out;
 }

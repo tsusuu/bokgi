@@ -2,7 +2,7 @@
 // row:<판>:<계정> 목록 한 줄 · pack:<판> 상세 전적(gzip) · <종류>:<판>:<계정> digest가 남긴 계산 결과
 import { Match } from './review.js';
 
-// shortcut: 한 번 연 판은 지우지 않는다(판당 약 0.15MB). 수천 판을 여는 사람이 생기면 오래된 것부터 지운다
+// shortcut: 한 번 연 판은 지우지 않는다(판당 약 0.15MB). 수천 판을 여는 사람이 생기면 오래된 것부터 지우되 즐겨찾기한 매치(find.js의 saved)는 남긴다
 const db = new Promise((ok, no) => { const r = indexedDB.open('bokgi', 1); r.onupgradeneeded = () => r.result.createObjectStore('kept'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const kept = async (mode, fn) => { const r = fn((await db).transaction('kept', mode).objectStore('kept')); return new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); };
 // 저장소를 못 써도 화면은 나온다
@@ -40,4 +40,47 @@ export async function digest(kind, v, account, ids, make, { signal, ready, step 
     out.push({ id, ...old.of });
   }
   return out;
+}
+
+// 백업 파일: MAGIC · 목록 크기(uint32) · 목록(gzip JSON) · 상세 전적들을 이어 붙인 것. 상세 전적은 한 판씩만 읽어 수백 MB여도 메모리를 쓰지 않는다
+// 목록: { v, rows: { '<판>:<계정>': 목록 한 줄 }, packs: [[판, 크기]], ...more }. digest가 남긴 것은 다시 계산할 수 있어 뺀다
+const MAGIC = 'BOKGIBAK', V = 1;
+export const zip = (d) => new Response(new Blob([JSON.stringify(d)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+const unzip = (b) => new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).json();
+// 화면용 load·save·keys와 달리 실패를 숨기지 않는다. 빠진 백업이 다 된 것처럼 보이면 안 된다
+const all = async (kind) => (await kept('readonly', (s) => s.getAllKeys(IDBKeyRange.bound(`${kind}:`, `${kind};`)))).map((k) => k.slice(kind.length + 1));
+const put = async (list) => { const t = (await db).transaction('kept', 'readwrite'), s = t.objectStore('kept'); for (const [k, v] of list) s.put(v, k); return new Promise((ok, no) => { t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error); }); };
+// ready: 판마다 기다릴 것(창이 뒤로 가면 쉰다). { file, count: 매치 수, bad: 읽지 못한 상세 전적 수 }
+export async function dump(more, step, ready) {
+  const rows = {}, packs = [], parts = [], ids = await all('pack'); let bad = 0;
+  for (const k of await all('row')) rows[k] = await kept('readonly', (s) => s.get(`row:${k}`));
+  for (const [n, id] of ids.entries()) {
+    step(n, ids.length); await ready();
+    const b = await kept('readonly', (s) => s.get(`pack:${id}`));
+    try { await b.arrayBuffer(); } catch (e) { console.error(e); bad++; continue; } // 읽히지 않는 것이 섞이면 파일 전체를 못 만든다
+    packs.push([id, b.size]); parts.push(b);
+  }
+  const head = await zip({ v: V, rows, packs, ...more });
+  return { file: new Blob([MAGIC, new Uint32Array([head.size]), head, ...parts]), count: new Set([...ids, ...Object.keys(rows).map((k) => k.split(':')[0])]).size, bad };
+}
+// PC에 없는 것만 넣는다. { count: 새로 넣은 매치 수, bad: 손상된 상세 전적 수, more: 목록의 나머지 }. 백업 파일이 아니면 { error }
+export async function restore(file, step, ready) {
+  const top = await file.slice(0, 12).arrayBuffer(), wrong = { error: '백업 파일이 아니거나 손상됨' };
+  if (top.byteLength < 12 || new TextDecoder().decode(top.slice(0, 8)) !== MAGIC) return wrong;
+  let at = 12 + new DataView(top).getUint32(8, true), d;
+  try { d = await unzip(file.slice(12, at)); } catch { return wrong; }
+  if (d?.v > V) return { error: '앱 업데이트 필요' };
+  const { v, rows, packs, ...more } = d ?? {};
+  if (v !== V || !rows || !Array.isArray(packs)) return wrong;
+  const have = new Set(await all('pack')), old = new Set(await all('row')), added = new Set(); let bad = 0;
+  const fresh = Object.entries(rows).filter(([k, i]) => /^[\w-]{1,64}:account\.\w{1,64}$/.test(k) && Number.isFinite(i?.at) && !old.has(k));
+  await put(fresh.map(([k, i]) => [`row:${k}`, i])); for (const [k] of fresh) added.add(k.split(':')[0]);
+  for (const [n, [id, size]] of packs.entries()) {
+    const part = file.slice(at, at += size); if (have.has(id)) continue;
+    step(n, packs.length); await ready();
+    const p = await unzip(part).catch(() => null);
+    if (p?.id !== id || !Array.isArray(p.players)) { bad++; continue; }
+    await put([[`pack:${id}`, part]]); added.add(id);
+  }
+  return { count: added.size, bad, more };
 }

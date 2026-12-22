@@ -41,6 +41,7 @@ export function packer(match) {
   const out = { zones: [], phases: [], shots: [], dmg: [], knocks: [], kills: [], revives: [], throws: [], uses: [], items: [], wears: [], rides: [], drops: [], armor: [], cars: [] };
   let start = null;
   // 던진 것이 터진 자리는 기록에 없다. 그걸로 다친 사람·차의 자리(피해가 클수록 가까움)로 어림잡아 throws 줄 끝에 [터진 때, x, y, 끝난 때]를 붙인다
+  const fired = new Map(), hurt = new Map(); // 쏜 기록과 맞은 기록은 번호(attackId)가 같다. 어느 쪽이 먼저 적힐지 몰라 둘 다 모아 finish에서 잇는다
   const thrown = new Map(), zoned = new Map(), spots = new Map();
   const burst = (t, e) => {
     const zone = e.damageTypeCategory === 'Damage_BlueZoneGrenade', who = e.attacker?.accountId, last = zone && zoned.get(who), row = zone ? last && t - last[0] <= 200 && last : thrown.get(who + e.attackId), at = (e.victim ?? e.vehicle)?.location;
@@ -85,10 +86,10 @@ export function packer(match) {
     if (type === 'LogPhaseChange') { out.phases.push([t, e.phase]); return; }
     if (type === 'LogCarePackageLand') { const l = e.itemPackage.location; out.drops.push([t, Math.round(l.x / 100), Math.round(l.y / 100), str(e.itemPackage.itemPackageId), ...e.itemPackage.items.map((i) => str(i.itemId))]); return; }
     const c = seen(t, e.character), v = seen(t, e.victim, true), k = seen(t, e.attacker ?? e.finisher ?? e.killer ?? e.reviver, type !== 'LogPlayerAttack');
-    if (type === 'LogPlayerAttack') { if (e.attackType === 'Weapon' && ['Main', 'Handgun'].includes(e.weapon.subCategory)) out.shots.push([t, k, str(e.weapon.itemId)]); }
+    if (type === 'LogPlayerAttack') { if (e.attackType === 'Weapon' && ['Main', 'Handgun'].includes(e.weapon.subCategory)) { const row = [t, k, str(e.weapon.itemId)]; out.shots.push(row); fired.set(`${k}:${e.attackId}`, row); } }
     else if (type === 'LogPlayerUseThrowable') { const w = e.weapon.itemId; if (!SKIP.test(w)) { const row = [t, k, str(w)]; out.throws.push(row); thrown.set(e.attacker.accountId + e.attackId, row); if (/Bluezone/.test(w)) zoned.set(e.attacker.accountId, row); } }
     else if (type === 'LogVehicleDamage') burst(t, e);
-    else if (type === 'LogPlayerTakeDamage') { burst(t, e); if (e.damage > 0) out.dmg.push([t, k, v, Math.round(e.damage * 10), str(e.damageTypeCategory), str(e.damageCauserName), str(e.damageReason)]); }
+    else if (type === 'LogPlayerTakeDamage') { burst(t, e); if (e.damage > 0 && e.damageTypeCategory === 'Damage_Gun') hurt.set(`${k}:${e.attackId}`, v); if (e.damage > 0) out.dmg.push([t, k, v, Math.round(e.damage * 10), str(e.damageTypeCategory), str(e.damageCauserName), str(e.damageReason)]); }
     else if (type === 'LogPlayerMakeGroggy') out.knocks.push([t, k, v, str(e.damageTypeCategory), str(e.damageCauserName), str(e.damageReason), Math.round(e.distance / 100), e.dBNOId]);
     else if (type === 'LogPlayerKillV2') { const d = e.finishDamageInfo ?? e.killerDamageInfo ?? {}; out.kills.push([t, who(e.finisher ?? e.killer), who(e.killer), v, str(d.damageTypeCategory), str(d.damageCauserName), str(d.damageReason), Math.round((d.distance ?? 0) / 100), e.isSuicide ? 1 : 0, ...(e.assists_AccountId ?? []).map((id) => no.get(id)).filter((i) => i !== undefined)]); }
     else if (type === 'LogPlayerRevive') out.revives.push([t, k, v]);
@@ -103,7 +104,8 @@ export function packer(match) {
   };
   // 앞 값과의 차이로 적어 크기를 줄인다(review.js의 unpack이 되돌린다)
   const flat = (rows, n) => rows.flatMap((r, i) => r.map((v, k) => (k < n && i ? v - rows[i - 1][k] : v)));
-  const finish = () => { for (const [row, s] of spots) row.splice(3, 4, s.t, Math.round(s.x / s.n / 100), Math.round(s.y / s.n / 100), s.end); return { v: PACK, id: match.data.id, map: a.mapName, at: start ?? Date.parse(a.createdAt), mode: a.gameMode, type: a.isCustomMatch ? 'custom' : a.matchType, dur: a.duration, players, tracks: tracks.map((x) => flat(x, 4)),
+  // aimed: shots 줄 끝에 그 탄에 맞은 사람이 붙은 묶음. 2026-12-23 전에 받은 것에는 없다. 연사 명중률만 쓰는 값이라 PACK은 올리지 않는다
+  const finish = () => { for (const [row, s] of spots) row.splice(3, 4, s.t, Math.round(s.x / s.n / 100), Math.round(s.y / s.n / 100), s.end); for (const [key, row] of fired) if (hurt.has(key)) row.push(hurt.get(key)); return { v: PACK, aimed: 1, id: match.data.id, map: a.mapName, at: start ?? Date.parse(a.createdAt), mode: a.gameMode, type: a.isCustomMatch ? 'custom' : a.matchType, dur: a.duration, players, tracks: tracks.map((x) => flat(x, 4)),
     ...Object.fromEntries(Object.entries(out).map(([k, rows]) => [k, rows.map((r, i) => [i ? r[0] - rows[i - 1][0] : r[0], ...r.slice(1)])])), strings, names: strings.map((x) => (x ? label(x) : '')) }; };
   return { take, finish };
 }

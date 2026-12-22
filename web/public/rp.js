@@ -16,6 +16,21 @@ export function climb(model, s, aim, rank, k, a) {
   return { n, x };
 }
 
+// 시즌 끝 예상. games: 최근 경쟁전 [{ rank, kills, assists, delta?, s? }](새 판부터), n: 남은 판 수. 최근 판에서 뽑아 n판을 잇기를 400번 해 본 결과(낮은 점수부터).
+// 점수가 오를수록 적게 오르는 것은 model이 안다. 실제 등락을 아는 판은 추정과의 차이(e)도 함께 옮긴다. 판마다 먼저 최근 판을 다시 뽑아, 기록이 적을수록 범위가 넓어진다
+export function forecast(model, s, games, n) {
+  let r = 1; const pick = (l) => l[(r = (r * 48271) % 2147483647) % l.length], pool = games.map((g) => ({ ...g, e: g.delta == null ? 0 : g.delta - model.at(g.s, g.rank, g.kills, g.assists) }));
+  return Array.from({ length: 400 }, () => { const l = pool.map(() => pick(pool)); let x = s; for (let i = 0; i < n; i++) { const g = pick(l); x = Math.max(0, x + model.at(x, g.rank, g.kills, g.assists) + g.e); } return x; }).sort((a, b) => a - b);
+}
+// 예상 결과를 정규분포로 볼 때의 가운데와 표준편차
+export function bell(l) { const mid = l.reduce((a, x) => a + x, 0) / l.length; return { mid, sd: Math.max(5, Math.sqrt(l.reduce((a, x) => a + (x - mid) ** 2, 0) / l.length)) }; }
+// 최근 판에서 이것만 나았다면 판당 몇 점이 더 올랐나 [{ key, n: 해당하는 판, gain }], 큰 것부터
+const FIXES = { exit: [(g) => g.rank > 10, { rank: 10 }], place: [(g) => g.rank > 4 && g.rank <= 10, { rank: 4 }], kill: [(g) => !g.kills, { kills: 1 }], assist: [(g) => !g.assists, { assists: 1 }] };
+export function levers(model, s, games) {
+  const at = (g) => model.at(s, g.rank, g.kills, g.assists);
+  return Object.entries(FIXES).map(([key, [bad, fix]]) => { const l = games.filter(bad); return { key, n: l.length, gain: Math.round(l.reduce((n, g) => n + at({ ...g, ...fix }) - at(g), 0) / games.length) }; }).filter((x) => x.gain > 0).sort((a, b) => b.gain - a.gain);
+}
+
 const avg = (l) => (l.length ? Math.round(l.reduce((n, r) => n + r.delta, 0) / l.length) : null);
 export const byRank = (rows) => RANKS.map(([, lo, hi]) => avg(rows.filter((r) => r.rank >= lo && r.rank <= hi)));
 

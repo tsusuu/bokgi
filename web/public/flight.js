@@ -102,9 +102,8 @@ export function locate(shot, maps) {
   return best && best.score > .55 ? best : null;
 }
 
-// 비행기 경로. shot과 map은 같은 자리를 담은 n×n RGBA. 돌려주는 값은 [시작, 끝](0~1)과 방향을 읽었는지(sure)
-// 경로는 흰 동그라미에서 흰 세모까지 곧은 선. 이륙 전에는 흰색·빨간색이 번갈아 나오고, 지나간 뒤에는 흰색이다
-export function route(shot, map, n) {
+// 캡처에서 맵에 없는 것: light(밝은 정도), near(둘레 평균), on(1 밝은 것, 2 붉은 것)
+function extra(shot, map, n) {
   const N = n * n, fit = [0, 1, 2].map((c) => { let a = 0, b = 0, aa = 0, ab = 0, k = 0; for (let i = c; i < N * 4; i += 28) { const p = map[i], q = shot[i]; k++; a += p; b += q; aa += p * p; ab += p * q; } const g = Math.max(.2, (ab - a * b / k) / Math.max(1, aa - a * a / k)); return [g, (b - g * a) / k]; });
   // 맵에 없는 밝은 것(1)과 붉은 것(2). 둘레 평균보다 튀는 것만 남긴다
   const light = new Float32Array(N), red = new Float32Array(N), on = new Uint8Array(N);
@@ -112,6 +111,12 @@ export function route(shot, map, n) {
   const inside = (i, d) => map[(i + d) * 4 + 3] && map[(i + d * n) * 4 + 3]; // 맵 밖(창 테두리)은 보지 않는다
   const near = around(light, n, 20), warm = around(red, n, 20);
   for (let i = 0; i < N; i++) on[i] = !(inside(i, -4) && inside(i, 4)) ? 0 : light[i] - near[i] > 20 ? 1 : red[i] - warm[i] > 26 ? 2 : 0;
+  return { light, near, on };
+}
+// 비행기 경로. shot과 map은 같은 자리를 담은 n×n RGBA. 돌려주는 값은 [시작, 끝](0~1)과 방향을 읽었는지(sure)
+// 경로는 흰 동그라미에서 흰 세모까지 곧은 선. 이륙 전에는 흰색·빨간색이 번갈아 나오고, 지나간 뒤에는 흰색이다
+export function route(shot, map, n) {
+  const N = n * n, { light, near, on } = extra(shot, map, n);
   // 허프 변환으로 곧은 선 후보를 찾는다
   const A = 720, R = Math.ceil(n * 1.5), votes = new Uint16Array(A * R * 2), cos = Array.from({ length: A }, (_, t) => Math.cos(t * Math.PI / A)), sin = Array.from({ length: A }, (_, t) => Math.sin(t * Math.PI / A));
   for (let i = 0; i < N; i++) if (on[i]) { const x = i % n, y = (i - x) / n; for (let t = 0; t < A; t++) votes[t * R * 2 + Math.round(x * cos[t] + y * sin[t]) + R]++; }
@@ -150,6 +155,45 @@ export function route(shot, map, n) {
   };
   const a = shape(line[0], -1), b = shape(line[1], 1);
   return { line: a > b ? line.reverse() : line, sure: Math.abs(a - b) > .05, ends: [a, b], score: best.score / n };
+}
+// 흰 원. radii: 찾을 반지름들(칸). 페이즈마다 반지름이 정해져 있어 중심만 찾는다. 둘레가 이어져 있고 바로 안팎은 비어 있어야 한다. 돌려주는 값은 { i(몇 번째 반지름), x, y(0~1), score }
+export function ring(shot, map, n, radii) {
+  const { on } = extra(shot, map, n), dots = []; for (let i = 0; i < n * n; i++) if (on[i] === 1) dots.push(i);
+  const step = Math.max(1, Math.floor(dots.length / 9000)), W = Math.ceil(n / 4), hit = (x, y) => { const p = Math.round(x), q = Math.round(y); return p < 0 || q < 0 || p >= n || q >= n ? -1 : on[q * n + p] === 1 ? 1 : 0; };
+  // 둘레 가운데 흰 칸이 이어진 비율. 화면 밖은 빼고, 절반 넘게 밖이면 0
+  const cover = (x, y, r, wide) => { const m = Math.max(48, Math.round(r * 3)); let c = 0, k = 0; for (let i = 0; i < m; i++) { const a = i / m * 2 * Math.PI, u = Math.cos(a), v = Math.sin(a); let got = hit(x + r * u, y + r * v); if (got < 0) continue; c++; if (wide && !got) got = Math.max(hit(x + (r - 1) * u, y + (r - 1) * v), hit(x + (r + 1) * u, y + (r + 1) * v)); if (got > 0) k++; } return c * 2 < m ? 0 : k / c; };
+  let best = null;
+  radii.forEach((r, i) => {
+    if (r < 9 || r > n * .75) return;
+    const votes = new Uint32Array(W * W), m = Math.max(24, Math.round(r * 1.6)), way = Array.from({ length: m }, (_, k) => [r * Math.cos(k / m * 2 * Math.PI), r * Math.sin(k / m * 2 * Math.PI)]);
+    for (let d = 0; d < dots.length; d += step) { const x = dots[d] % n, y = (dots[d] - x) / n; for (const [u, v] of way) { const a = (x + u) >> 2, b = (y + v) >> 2; if (a >= 0 && b >= 0 && a < W && b < W) votes[b * W + a]++; } }
+    const top = []; for (let k = 0; k < votes.length; k++) { if (top.length === 12 && votes[k] <= votes[top[11]]) continue; top.push(k); top.sort((a, b) => votes[b] - votes[a]); top.length = Math.min(12, top.length); }
+    for (const k of top) {
+      let now = null; const cx = (k % W) * 4 + 2, cy = Math.floor(k / W) * 4 + 2;
+      for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) { const s = cover(cx + dx, cy + dy, r, true); if (!now || s > now.s) now = { s, x: cx + dx, y: cy + dy }; }
+      const gap = Math.max(4, r * .04), score = now.s - Math.max(cover(now.x, now.y, r - gap), cover(now.x, now.y, r + gap));
+      if (score > (r < 20 ? .7 : .5) && (!best || score > best.score)) best = { i, x: now.x / n, y: now.y / n, score };
+    }
+  });
+  return best;
+}
+// 블루존(파란 원). 줄어드는 중이면 반지름이 정해져 있지 않아, 앱 지도보다 푸른 줄에서 점 셋씩 골라 원을 세우고 둘레가 가장 잘 이어진 것을 고른다. white: 읽은 흰 원(칸), most: 가장 클 때의 반지름(칸). 블루존은 늘 흰 원을 품는다
+export function blue(shot, map, n, white, most) {
+  const d = new Float32Array(n * n), dots = []; for (let i = 0; i < n * n; i++) d[i] = shot[i * 4 + 2] - shot[i * 4] - map[i * 4 + 2] + map[i * 4];
+  const near = around(d, n, 10), on = new Uint8Array(n * n); for (let i = 0; i < n * n; i++) if (d[i] - near[i] > 22) { on[i] = 1; dots.push(i); }
+  if (dots.length < 60) return null;
+  const hit = (x, y) => { const p = Math.round(x), q = Math.round(y); return p < 0 || q < 0 || p >= n || q >= n ? -1 : on[q * n + p]; };
+  const cover = (x, y, r, wide) => { const m = Math.min(720, Math.max(60, Math.round(r * 2))); let c = 0, k = 0; for (let i = 0; i < m; i++) { const a = i / m * 2 * Math.PI, u = Math.cos(a), v = Math.sin(a); let got = hit(x + r * u, y + r * v); if (got < 0) continue; c++; for (let e = 1; e <= wide && !got; e++) got = Math.max(hit(x + (r - e) * u, y + (r - e) * v), hit(x + (r + e) * u, y + (r + e) * v)); if (got > 0) k++; } return c < m * .15 ? 0 : k / c; };
+  let s = 11, best = null; const any = () => { s = s * 16807 % 2147483647; const i = dots[s % dots.length]; return [i % n, Math.floor(i / n)]; }, fits = (x, y, r) => r > white.r * 1.02 && r < most * 1.03 && Math.hypot(x - white.x, y - white.y) <= r - white.r + 4;
+  for (let t = 0; t < 12000; t++) {
+    const [ax, ay] = any(), [bx, by] = any(), [cx, cy] = any(), D = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by)); if (Math.abs(D) < 400) continue;
+    const A = ax * ax + ay * ay, B = bx * bx + by * by, C = cx * cx + cy * cy, x = (A * (by - cy) + B * (cy - ay) + C * (ay - by)) / D, y = (A * (cx - bx) + B * (ax - cx) + C * (bx - ax)) / D, r = Math.hypot(ax - x, ay - y);
+    if (!fits(x, y, r)) continue; const k = cover(x, y, r, 1); if (!best || k > best.k) best = { x, y, r, k };
+  }
+  if (!best) return null;
+  for (const e of [3, 1, .5]) for (let go = 0; go < 6; go++) { let top = best; for (const [a, b, c] of [[e, 0, 0], [-e, 0, 0], [0, e, 0], [0, -e, 0], [0, 0, e], [0, 0, -e]]) { const x = best.x + a, y = best.y + b, r = best.r + c, k = fits(x, y, r) ? cover(x, y, r, 1) : 0; if (k > top.k) top = { x, y, r, k }; } if (top === best) break; best = top; }
+  const gap = Math.max(5, best.r * .04), score = best.k - Math.max(cover(best.x, best.y, best.r - gap, 1), cover(best.x, best.y, best.r + gap, 1));
+  return score > .4 ? { x: best.x / n, y: best.y / n, r: best.r / n, score } : null;
 }
 // 둘레 평균(한 변 2r+1)
 function around(v, n, r) {

@@ -23,9 +23,9 @@ let started = false; // 화면을 내줄 준비가 끝났는지. app.isReady()�
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 const kept = () => path.join(app.getPath('userData'), 'screen.json');
-async function refresh() {
+function refresh() {
   try { const old = JSON.parse(fs.readFileSync(kept(), 'utf8')); if (old.app === app.getVersion()) { screen = old.files; tag = old.tag; } } catch { /* 처음 */ } // 앱을 새로 깔았으면 앱에 든 화면이 더 새것일 수 있다
-  await Promise.race([getScreen().catch(() => {}), new Promise((ok) => setTimeout(ok, 2500))]);
+  getScreen().catch(() => {}); // 창은 기다리지 않고 가진 화면으로 연다. 새것이 오면 첫 화면은 저절로 바뀐다
 }
 // 새 화면이 있으면 받아서 바꾼다. 이미 떠 있는 창은 하던 일이 있을 수 있어 알리기만 하고, 언제 다시 그릴지는 화면(app.js)이 정한다
 async function getScreen() {
@@ -56,6 +56,7 @@ function updates() {
   autoUpdater.on('error', () => { if (now?.next && !now.ready) tell({ next: now.next, failed: '업데이트 실패, 다시' }); });
   autoUpdater.on('download-progress', (p) => tell({ next: now?.next ?? '', percent: Math.floor(p.percent) }));
   autoUpdater.on('update-downloaded', (i) => ready(i.version));
+  if (mac) require('original-fs').rm(path.join(app.getPath('userData'), 'update', 'old.app'), { recursive: true, force: true }, () => {}); // 바꾸고 남은 옛 버전
   if (mac) app.on('will-quit', () => { try { swap?.(); } catch { /* 옛 버전 그대로. 다음에 켤 때 다시 받는다 */ } });
   const look = async () => {
     const r = await autoUpdater.checkForUpdates().catch(() => null), next = r?.isUpdateAvailable ? r.updateInfo.version : null;
@@ -134,7 +135,7 @@ else {
   });
   app.whenReady().then(async () => {
     if (app.isPackaged) app.setAsDefaultProtocolClient('bokgi');
-    if (app.isPackaged || process.env.BOKGI_SITE) await refresh();
+    if (app.isPackaged || process.env.BOKGI_SITE) refresh();
     protocol.handle('app', async (req) => {
       const u = new URL(req.url), out = u.host === 'bokgi' && FAR.find(([re]) => re.test(u.pathname));
       if (out) return far(req, out[1], out[1] === SITE ? u.pathname : u.pathname.match(out[0])[1]);
