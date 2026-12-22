@@ -27,7 +27,7 @@ const keysOf = (s) => (s[5] ? s[5].map((c) => `${s[0]}:${c}`) : [s[0]]);
 const left = (ms) => (ms >= DAY ? `${Math.floor(ms / DAY)}일${ms < 3 * DAY ? ` ${Math.floor(ms % DAY / HOUR)}시간` : ''}` : ms >= HOUR ? `${Math.floor(ms / HOUR)}시간` : `${Math.max(1, Math.ceil(ms / 60_000))}분`);
 const box = (k, v) => { try { return JSON.parse(localStorage[k]) ?? v; } catch { return v; } };
 
-export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav, join, again, seg, find, places }) {
+export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav, join, again, seg, find, trouble, foes, places }) {
   const INK = '#111820', path = (d, fill, more = {}) => svg('path', { d, fill, ...more });
   const ride = (car, bg) => { const [, , body, glass, at, r] = CARS[car]; return [path(body, INK), path(glass, bg), ...at.map((x) => svg('circle', { cx: x, cy: 10, r, fill: INK, stroke: bg, 'stroke-width': 1 }))]; };
   // 핀 하나. 두 차가 번갈아 나오는 자리는 나란히 붙인다
@@ -43,8 +43,8 @@ export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav,
   const badge = (kind, car) => kind === 'fix' && !car ? svg('svg', { viewBox: '-11 -11 22 22', 'aria-hidden': 'true' }, svg('rect', { x: -8, y: -6, width: 16, height: 12, rx: 3, fill: '#4fd6ff' })) : svg('svg', { viewBox: car ? '-19 -12 38 24' : kind === 'busy' || kind === 'quiet' ? '-18 -18 36 36' : '-11 -11 22 22', 'aria-hidden': 'true' }, ...mark(kind, car && [car], kind === 'busy' || kind === 'quiet' ? null : 0.65));
 
   // ── 봇이 모은 자료 ── 한 시간 동안 다시 묻지 않는다. 못 받으면 예전 것이나 앱에 든 것(SPOTS)을 쓴다
-  let info = box('toolsNow', null), asked = null;
-  const load = () => (asked ??= info && Date.now() - info.at < HOUR ? Promise.resolve() : find.now().then((r) => { if (r.maps) localStorage.toolsNow = JSON.stringify(info = { ...r, at: Date.now() }); else asked = null; }));
+  let info = box('toolsNow', null), asked = null, bad = null; // bad: 자료를 못 받았을 때 서버의 답
+  const load = () => (asked ??= info && Date.now() - info.at < HOUR ? Promise.resolve() : find.now().then((r) => { if (r.maps) localStorage.toolsNow = JSON.stringify(info = { ...r, at: Date.now() }); else { asked = null; bad = r; } }));
   const weeks = () => { const l = info?.weeks ?? [], now = Date.now(); return l.filter((w, i) => !l[i + 1] || l[i + 1].start > now); };
   const lead = (maps) => [...new Set([...info?.ranked ?? [], ...maps])]; // 경쟁전 맵이 먼저, 그다음 그 주의 일반전 맵
   const names = () => { const has = Object.keys(places).filter((m) => SPOTS[m] || (info?.maps[m] && spotsOf(m).length)), first = lead(weeks()[0]?.maps ?? []); return [...first.filter((m) => has.includes(m)), ...has.filter((m) => !first.includes(m))]; };
@@ -67,6 +67,7 @@ export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav,
     team: ['팀 나누기', '#ff9fd0', 'M8 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM2.500 19c0-4 2.500-7 5.500-7s5.500 3 5.500 7zM17 5a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM15 19h6.500c0-3.500-2-6-4.500-6-1 0-1.900.4-2.700 1.100.5 1.400.7 3 .7 4.900z', teams],
     cup: ['대회 점수', '#ffd86b', 'M7 3h10v2h4c0 4-1.500 6.500-4.600 7-.8 1.600-2 2.600-3.400 2.900V18h4v3H7v-3h4v-3.100c-1.400-.3-2.600-1.300-3.400-2.900C4.500 11.500 3 9 3 5h4zM5.300 7c.3 1.500.9 2.400 1.800 2.800L7 7zM18.700 7H17l-.1 2.800c.9-.4 1.500-1.300 1.800-2.800z', cups],
     coin: ['G-COIN 계산', '#f2c14e', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 4.500a7.500 7.500 0 1 1 0 15 7.500 7.500 0 0 1 0-15zM12 7.500l4.500 4.500-4.500 4.500L7.500 12z', (at) => at.append(coins())],
+    foes: ['제재된 상대', '#ff7a6b', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 4.500a7.500 7.500 0 0 1 4.400 1.400L5.900 16.400A7.500 7.500 0 0 1 12 4.500zM18.100 7.600a7.500 7.500 0 0 1-10.500 10.500z', (at) => at.append(foes())],
   };
   const art = (d) => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, path(d, 'currentColor', { 'fill-rule': 'evenodd' }));
   function home() {
@@ -100,14 +101,14 @@ export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav,
   }
   function dates(at, done) {
     const now = Date.now(), list = (info?.dates ?? []).filter((d) => d.end > now).sort((a, b) => (a.start > now) - (b.start > now) || (a.start > now ? a.start - b.start : a.end - b.end));
-    at.replaceChildren(...list.map((d) => { const soon = d.start > now, ms = (soon ? d.start : d.end) - now; return h(`a${soon ? '.soon' : ms < 2 * DAY ? '.last' : ''}`, { href: `https://pubg.com${d.url}`, target: '_blank', rel: 'noreferrer', title: `${new Date(d.start).toLocaleString('ko-KR')} ~ ${new Date(d.end).toLocaleString('ko-KR')}` }, h('b', {}, d.kind === 'maint' ? '점검' : d.title), h('span', {}, soon ? `${left(ms)} 뒤` : left(ms))); }), ...(list.length ? [] : [h('p.dim', {}, info ? '진행 중 없음' : done ? '불러오기 실패' : '불러오는 중')]));
+    at.replaceChildren(...list.map((d) => { const soon = d.start > now, ms = (soon ? d.start : d.end) - now; return h(`a${soon ? '.soon' : ms < 2 * DAY ? '.last' : ''}`, { href: `https://pubg.com${d.url}`, target: '_blank', rel: 'noreferrer', title: `${new Date(d.start).toLocaleString('ko-KR')} ~ ${new Date(d.end).toLocaleString('ko-KR')}` }, h('b', {}, d.kind === 'maint' ? '점검' : d.title), h('span', {}, soon ? `${left(ms)} 뒤` : left(ms))); }), ...(list.length ? [] : [h('p.dim', {}, info ? '진행 중 없음' : done ? trouble('불러오기 실패', 8, bad) : '불러오는 중')]));
   }
   // 등락 추정(rp.js). 등수·킬·어시스트별 표와 그래프는 점수 기준표(app.js rpPage)에 있다
   let model = null;
   const upTo = (n) => [...Array(n + 1).keys()].map((i) => [i, i === n ? `${i}+` : i]);
   async function guessing(at) {
     at.replaceChildren(h('p.dim', {}, '불러오는 중'));
-    if (!model) { const rows = await find.rp(); if (rows.failed) return void at.replaceChildren(h('p.dim', {}, '불러오기 실패')); const n = Object.groupBy(rows, (r) => r.mode), most = Object.values(n).sort((a, b) => b.length - a.length)[0]; model = most && fit(most); }
+    if (!model) { const rows = await find.rp(); if (rows.failed) return void at.replaceChildren(h('p.dim', {}, trouble('불러오기 실패', 8, rows))); const n = Object.groupBy(rows, (r) => r.mode), most = Object.values(n).sort((a, b) => b.length - a.length)[0]; model = most && fit(most); }
     if (!model) at.replaceChildren(h('p.dim', {}, '기록이 더 쌓이면 표시'));
     return model;
   }
@@ -141,13 +142,13 @@ export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav,
   // 돌다가 점점 느려지며 to에서 멈춘다
   async function spin(n, to, light) { if (calm.matches) return light(to); const all = n * Math.ceil(12 / n) + to; for (let i = 0; i <= all; i++) { light(i % n); await wait(45 + 190 * (i / all) ** 4); } }
   function drivers(at) {
-    if (find.linked()) return void roster(at);
+    if (find.linked()) { const off = new AbortController(); roster(at, off.signal); return () => off.abort(); }
     at.append(h('p.dim.unlinked', {}, '로그인 전에는 디스코드에 기록 안 됨'), crewBox(16, '뽑기', async (crew, list) => { const to = Math.floor(Math.random() * crew.length), els = [...list.children]; await spin(crew.length, to, (i) => els.forEach((o, j) => o.classList.toggle('on', i === j))); return crew[to]; }));
   }
   // 연결된 앱: 명단·확률·기록은 봇의 것. 뽑기도 봇이 하고 여기서는 결과에 맞춰 돌린다
-  async function roster(at) {
-    const list = h('.crew.odds-list', { 'aria-live': 'polite' }), go = h('button.go-draw', { type: 'button' }, '뽑기'), out = h('.answer', { 'aria-live': 'polite' }), say = (...x) => out.replaceChildren(...x.filter(Boolean)), sorry = (r) => say(h('small', {}, r.wait ? '1분 뒤에 다시' : r.error ?? '연결 실패, 다시 열기'));
-    let all = [], busy = false;
+  async function roster(at, off) {
+    const list = h('.crew.odds-list', { 'aria-live': 'polite' }), go = h('button.go-draw', { type: 'button' }, '뽑기'), out = h('.answer', { 'aria-live': 'polite' }), say = (...x) => out.replaceChildren(...x.filter(Boolean)), sorry = (r) => say(h('small', {}, r.wait ? '1분 뒤에 다시' : r.error && !r.code ? r.error : trouble(r.error ?? '연결 실패, 다시 열기', 9, r)));
+    let all = [], busy = false, seen = '';
     const load = async () => {
       const r = await find.ask('drivers');
       if (r.none) { again(); return false; }
@@ -164,17 +165,29 @@ export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav,
       busy = true; draw(); say(h('small', {}, '뽑는 중'));
       const on = picked(), r = await find.ask('draw', { ids: on.map((m) => m.id) });
       if (r.none) return again();
-      if (!r.pick) { busy = false; sorry(r); return draw(); }
+      if (!r.pick) { busy = false; draw(); await look(); return sorry(r); }
+      seen = `${r.at}:${r.cover ?? ''}`;
       say(); const els = [...list.children]; // on은 늘 앞쪽이 아니다: 누르고 난 뒤에도 자리는 그대로
       await spin(on.length, on.findIndex((m) => m.id === r.pick), (i) => all.forEach((m, j) => els[j].classList.toggle('on', m === on[i])));
-      const nameOf = (id) => all.find((m) => m.id === id)?.name ?? '';
-      say(h('b', {}, nameOf(r.pick)), h('small', {}, r.cover ? `${nameOf(r.cover)} 대신 운전` : '디스코드에 올림'));
+      show(r, r.first ? '다시 뽑음' : '디스코드에 올림');
       draw(r.pick);
       const old = all; if (await load()) all = old.map((m) => ({ ...m, w: all.find((x) => x.id === m.id)?.w ?? m.w })); // 다음 확률
       busy = false; draw(r.pick);
     };
+    const nameOf = (id) => all.find((m) => m.id === id)?.name, show = (r, why) => say(h('b', {}, nameOf(r.pick) ?? ''), h('small', {}, r.cover ? `${nameOf(r.cover) ?? ''} 대신 운전` : why));
+    // 다른 앱이나 디스코드에서 뽑으면 이 화면도 따라간다. 화면이 보일 때만 10초마다(한 집에서 1분에 20번까지라 더 자주 묻지 않는다)
+    const look = async () => {
+      if (busy || off.aborted || document.hidden) return;
+      const { last } = await find.ask('last'), k = last && `${last.at}:${last.cover ?? ''}`;
+      if (!last || busy || off.aborted || k === seen) return;
+      const fresh = !seen.startsWith(`${last.at}:`); seen = k;
+      if (fresh && !await load()) return;
+      if (!busy) { draw(last.pick); show(last, `${nameOf(last.by) ?? '다른 사람'}님이 뽑음`); }
+    };
     at.replaceChildren(h('p.dim', {}, '불러오는 중'));
-    const ok = await load(); at.replaceChildren(list, h('.under', {}, out, go)); if (ok) draw(); else go.disabled = true;
+    const ok = await load(); at.replaceChildren(list, h('.under', {}, out, go)); if (!ok) return void (go.disabled = true);
+    draw(); if (off.aborted) return;
+    const eye = setInterval(look, 10_000); off.addEventListener('abort', () => clearInterval(eye)); document.addEventListener('visibilitychange', look, { signal: off }); look();
   }
   // ── 디스코드로 로그인 ── 브라우저에서 한 번 확인하면 앱과 웹이 함께 로그인된다
   const link = () => h('button', { onclick: linking, title: find.linked() ? '디스코드 로그인' : null }, find.linked()?.name ?? '디스코드로 로그인');
@@ -203,9 +216,9 @@ export function toolbox({ h, svg, calm, swap, rise, enter, hub, app, title, nav,
         const r = await find.ask('name', { name: name.value.trim() }); go.disabled = false;
         if (r.none) return ready('로그인이 풀림');
         if (r.pubg) { find.keep({ ...l, pubg: r.pubg }); return done(); }
-        say.textContent = r.text ?? '등록 실패, 다시';
+        say.replaceChildren(...(r.text ? [r.text] : trouble('등록 실패, 다시', 9, r)));
       } }, name, go);
-      body.replaceChildren(line('디스코드', h('b', {}, l.name), h('button.quiet', { onclick: async () => { const r = await find.ask('leave'); if (!r.none) return void (say.textContent = '로그아웃 실패, 다시'); ready(); again(); } }, '로그아웃')),
+      body.replaceChildren(line('디스코드', h('b', {}, l.name), h('button.quiet', { onclick: async () => { const r = await find.ask('leave'); if (!r.none) return void say.replaceChildren(...trouble('로그아웃 실패, 다시', 9, r)); ready(); again(); } }, '로그아웃')),
         line('배그 닉네임', l.pubg ? h('b', {}, l.pubg) : form), say);
     };
     document.body.append(box); box.showModal();

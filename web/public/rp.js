@@ -60,7 +60,7 @@ export function fit(all) {
 // 그 칸과 같은 기록(near: 한 칸 옆까지)
 export const same = (rows, rank, k, a, near = 0) => rows.filter((r) => Math.abs(r.rank - rank) <= near && Math.abs(Math.min(r.kills, TOP.kills) - k) <= near && Math.abs(Math.min(r.assists, TOP.assists) - a) <= near);
 
-// 동 티어 비교 [이름, 판 기록의 사람 → 값, 낮을수록 좋음]. 순서는 web/src/level.js의 avg와 같다
+// 동 티어 비교 [이름, 판 기록의 사람 → 값, 낮을수록 좋음]. 순서는 서버의 avg와 같다
 export const METRICS = [['순위', (p) => p.r, true], ['킬', (p) => p.k], ['딜량', (p) => p.dm], ['어시스트', (p) => p.as], ['기절시킴', (p) => p.kn], ['헤드샷 킬', (p) => p.hs], ['부활', (p) => p.rv], ['생존', (p) => p.sv], ['최장 킬', (p) => p.lk ?? 0]];
 export const floorOf = (rp) => FLOORS.findLast(([, f]) => rp >= f) ?? FLOORS[0];
 // 평균보다 10% 넘게 좋으면 1, 나쁘면 -1

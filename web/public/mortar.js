@@ -60,7 +60,7 @@ export function blocked(s, l) {
 // 화살표: 초록은 맞음, 빨강은 못 맞음. 주황 X는 실제로 떨어지는 자리
 const GOOD = '#3ddc74', BAD = '#ff4b4b', BLUE = '#2f8cff', RED = '#f0283c', ORANGE = '#ffb020', DARK = 'rgb(9 13 20 / .85)', calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
-export function mortar(root, map = READY[0]) {
+export function mortar(root, map = READY[0], lost = () => {}) {
   const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text ?? '' });
   const box = el('div', 'mortar'), cv = el('canvas', ''), say = el('p', 'mortar-say');
   cv.setAttribute('aria-label', '박격포 지도'); say.setAttribute('role', 'status'); box.append(cv, say); root.replaceChildren(box);
@@ -76,7 +76,7 @@ export function mortar(root, map = READY[0]) {
     // shortcut: 그림이 아니라 gzip 자료. 1.3.2까지의 앱은 앱에 없는 파일을 .webp만 웹에서 받아 준다. 옛 앱을 안 쓰게 되면 이름을 바꾼다
     try {
       field = await heights(map);
-    } catch (e) { console.error(e); failed = true; }
+    } catch (e) { console.error(e); failed = true; if (!gone) lost(e); }
     if (!gone) { tell(); paint(); }
   }
   function words() {

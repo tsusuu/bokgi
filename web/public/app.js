@@ -89,9 +89,12 @@ function redraw(box, kids) {
   while (box.childNodes.length > kids.length) box.lastChild.remove();
 }
 const svg = (tag, props, ...kids) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) el.setAttribute(k, v); el.append(...kids); return el; };
-const toast = (text) => { document.querySelector('.toast')?.remove(); const el = h('.toast', { role: 'status' }, text); document.body.append(el); setTimeout(() => el.remove(), 2600); };
+const toast = (...kids) => { document.querySelector('.toast')?.remove(); const el = h('.toast', { role: 'status' }, kids); document.body.append(el); setTimeout(() => el.remove(), kids.length > 1 ? 9000 : 2600); }; // 문의 링크가 있으면 누를 시간을 준다
 // PC 앱(desktop/)에서는 서버 대신 내려받은 판 파일을 쓴다. 앱을 그냥 켰으면 null
 const DESK = globalThis.desktop, SAVED = await DESK?.saved(), FIND = DESK?.online && !SAVED ? await import('./find.js') : null; // FIND: 앱에서 닉네임으로 찾은 판
+const SITE = 'https://pubg-review.devsworker.workers.dev', page = (path, text, cls = 'a') => h(cls, { href: `${DESK ? SITE : ''}/${path}`, target: '_blank', rel: 'noreferrer' }, text);
+// 실패 안내: 글, 오류 코드, 문의 링크. r: 서버의 답이나 예외. 서버가 준 코드(B-, W-)가 없으면 앱에서 난 실패라 n으로 A 코드를 만든다(번호는 README)
+const trouble = (text, n, r) => { const code = /^[BW]-/.test(r?.code) ? r.code : `A-${n}${r?.failed > 1 ? `-${r.failed}` : ''}`; return [`${text} `, h('small', {}, `오류 코드 ${code}`), ' ', page(`contact#${code}`, '문의하기')]; };
 async function api(path, opt) {
   if (SAVED && path.startsWith('tier/')) return DESK.tier(path.slice(5));
   if (SAVED) return structuredClone(SAVED.api[path] ?? { failed: 404 });
@@ -147,10 +150,10 @@ const draw = (s) => {
   if (newer?.step !== step) {
     newer?.box.remove();
     const text = h('span'), bar = step === 'bar' && gauge(), later = h('button.btn', { onclick: () => box.remove() }, step === 'ready' ? '나중에' : '닫기');
-    const box = h('.newer', { role: bar ? null : 'status' }, text, bar, step === 'ready' && h('button.btn', { onclick: () => restart(s.next) }, '다시 시작'), step === 'failed' && h('button.btn', { onclick: check }, '다시 받기'), later);
+    const box = h('.newer', { role: bar ? null : 'status' }, text, bar, step === 'ready' && h('button.btn', { onclick: () => restart(s.next) }, '다시 시작'), step === 'failed' && [h('button.btn', { onclick: check }, '다시 받기'), page('contact#A-1', '문의하기', 'a.btn')], later);
     newer = { step, box, text, bar }; document.body.append(box);
   }
-  newer.text.textContent = step === 'failed' ? '업데이트 실패' : ['새 버전', s.next, doing(s)].filter(Boolean).join(' ');
+  newer.text.textContent = step === 'failed' ? '업데이트 실패 (A-1)' : ['새 버전', s.next, doing(s)].filter(Boolean).join(' ');
   if (newer.bar) fill(newer.bar, s);
 };
 const news = (s) => { if (held) held.s = s; else draw(s); };
@@ -206,7 +209,8 @@ function settings() {
     DESK && line('디스코드 봇', addBot('', '서버에 추가')),
     FIND?.names().length > 0 && line('최근 검색·매치', h('button.quiet', { onclick: (e) => { FIND.forget(); e.currentTarget.parentNode.remove(); if (location.hash.length < 2) finder(); } }, '지우기')),
     DESK && [line(['버전 ', ver], DESK.update ? up : h('span', {}, '앱을 다시 켜면 업데이트')), DESK.update && load],
-    h('a', { href: `${DESK ? 'https://pubg-review.devsworker.workers.dev' : ''}/privacy`, target: '_blank', rel: 'noreferrer' }, '개인정보 처리방침')));
+    line('문의·버그 신고', page('contact', '문의하기', 'a.btn')),
+    h('.legal', {}, page('privacy', '개인정보 처리방침'), page('terms', '이용 안내'))));
   layer();
   DESK?.version?.().then((v) => { ver.textContent = v; });
   if (DESK?.install) up.click(); // 1.3.0은 확인할 때마다 창이 떠서 직접 누를 때만
@@ -247,6 +251,7 @@ const rise = (list) => { if (!calm.matches) list.slice(0, 24).forEach((el, i) =>
 const mapPic = (map) => { const pic = MAPS[map]?.[2]; return pic && `background-image:url(maps/${pic}_s.webp)`; }, mapName = (map) => (MAPS[map] ?? [map])[0];
 const since = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
 const profile = (name) => { location.hash = `p/${encodeURIComponent(name)}`; };
+const lost = (text, r) => (r.code ? text : `${text}, 인터넷 연결 확인`); // 서버가 오류 코드를 줬으면 연결은 된 것이다
 // 닉네임 칸. 그 자리에서 찾고, 못 찾으면 이유도 그 자리에 보인다
 function searchBox(typed) {
   const box = h('input', { type: 'search', placeholder: '스팀 배그 닉네임', 'aria-label': '스팀 배그 닉네임', spellcheck: 'false', autocomplete: 'off', maxlength: 30, oninput: () => { say.textContent = ''; typed(box.value.trim()); } }), go = h('button', { 'aria-label': '검색' }, '→'), say = h('p', { role: 'alert' });
@@ -259,7 +264,7 @@ function searchBox(typed) {
     if (r.id) return profile(name);
     for (let n = r.wait ?? 0; n > 0; n--) { say.textContent = `검색 한도, ${n}초 후 자동 검색`; await new Promise((ok) => setTimeout(ok, 1000)); if (!here()) return; }
     if (r.wait) return look();
-    form.classList.remove('busy'); go.disabled = false; say.textContent = r.none ? '없는 닉네임 (대소문자 구분, 스팀만)' : '검색 실패, 인터넷 연결 확인'; box.select();
+    form.classList.remove('busy'); go.disabled = false; say.replaceChildren(...(r.none ? ['없는 닉네임 (대소문자 구분, 스팀만)'] : trouble(lost('검색 실패', r), 3, r))); box.select();
     if (!calm.matches) form.animate({ transform: ['none', 'translateX(-7px)', 'translateX(6px)', 'translateX(-3px)', 'none'] }, 280);
   };
   const form = h('form.seek', { onsubmit: (e) => { e.preventDefault(); look(); } }, box, go, say);
@@ -268,24 +273,61 @@ function searchBox(typed) {
 // 첫 화면의 큰 제목이 곧 탭. 고르지 않은 쪽은 흐리다
 const title = (now) => h('nav.heads', { 'aria-label': '화면' }, [['', '배그 복기'], ['tools', '편의기능']].map(([to, text]) => h('a', { href: `#${to}`, 'aria-current': to === now ? 'page' : undefined, draggable: 'false' }, text)));
 const corner = (tools) => h('nav.corner', {}, TOOLS.link(), h('button', { onclick: () => DESK.open() }, '파일 열기'), !tools && h('a', { href: '#rp' }, '점수 기준표'), h('button', { onclick: settings }, '설정'));
-const TOOLS = toolbox({ h, svg, calm, swap, rise, enter: (el, id) => enter(el, id), hub, app, title, nav: () => corner(true), join: (a) => globalThis.open(`${SITE}/join?a=${a}`), again: () => route(), seg, find: FIND, places: Object.fromEntries(Object.values(MAPS).map(([name, side, pic]) => [name, { side, pic }])) });
+const TOOLS = toolbox({ h, svg, calm, swap, rise, enter: (el, id) => enter(el, id), hub, app, title, nav: () => corner(true), join: (a) => globalThis.open(`${SITE}/join?a=${a}`), again: () => route(), seg, find: FIND, trouble, foes: () => foeBox(true), places: Object.fromEntries(Object.values(MAPS).map(([name, side, pic]) => [name, { side, pic }])) });
 // 디스코드 봇 초대 링크. 권한은 README의 '다른 서버에 초대'와 같다
 const BOT = 'https://discord.com/oauth2/authorize?client_id=1580873124424060973&scope=bot+applications.commands&permissions=862326371765264';
 const addBot = (cls, text) => h(`a.btn${cls}`, { href: BOT, target: '_blank', rel: 'noreferrer' }, text);
 // PC 앱 첫 화면
-function finder() {
-  const seen = FIND.opened(), form = searchBox((v) => { for (const el of who.children) el.hidden = !el.dataset.n.toLowerCase().includes(v.toLowerCase()); });
-  const drop = (n, el) => { FIND.forget(n); const end = () => finder(); if (calm.matches) end(); else el.animate({ opacity: [1, 0], transform: ['none', 'translateX(24px)'] }, 180).onfinish = end; };
-  const who = h('.people', {}, FIND.names().slice(0, 5).map((n) => { const last = FIND.last(n), el = h('.person', { 'data-n': n }, h('button.go', { onclick: () => profile(n) }, h('b', {}, n), last && h('span.spots', { 'aria-label': `최근 순위 ${last.ranks.join(', ')}` }, last.ranks.slice(0, 5).map((r) => h(`i${r === 1 ? '.win' : ''}`, {}, r))), h('small', {}, last && since(last.at))), h('button.x', { 'aria-label': `${n} 지우기`, onclick: () => drop(n, el) }, '×')); return el; }));
+function finder(open) {
+  const only = (v) => { for (const el of [...who.children, ...favs.children]) el.hidden = !el.dataset.n.toLowerCase().includes(v.toLowerCase()); };
+  const seen = FIND.opened(), form = searchBox((v) => { only(v); show(true); }), box = form.querySelector('input');
+  const drop = (n, el) => { FIND.forget(n); const end = () => finder(true); if (calm.matches) end(); else el.animate({ opacity: [1, 0], transform: ['none', 'translateX(24px)'] }, 180).onfinish = end; };
+  const row = (n) => { const last = FIND.last(n), el = h('.person', { 'data-n': n }, h('button.star', { 'aria-label': `${n} 즐겨찾기`, 'aria-pressed': FIND.stars().includes(n), onclick: (e) => mark(n, e.currentTarget) }), h('button.go', { onclick: () => profile(n) }, h('b', {}, n), last && h('span.spots', { 'aria-label': `최근 순위 ${last.ranks.join(', ')}` }, last.ranks.slice(0, 5).map((r) => h(`i${r === 1 ? '.win' : ''}`, {}, r))), h('span.moved'), h('small', {}, last && since(last.at))), h('button.x', { 'aria-label': `${n} 지우기`, onclick: () => drop(n, el) }, '×')); return el; };
+  const who = h('.people.past', { role: 'group', 'aria-label': '최근 검색', hidden: !open }), favs = h('.people'), seek = h('.seek-box', {}, form, who), show = (on) => { who.hidden = !on; };
+  const fill = () => { who.replaceChildren(...FIND.names().map(row)); favs.replaceChildren(...FIND.stars().map(row)); only(box.value.trim()); paint(); };
+  // 검색 기록은 검색창을 누르거나 글자를 칠 때 펴진다. 첫 화면이 뜰 때 저절로 들어가는 초점으로는 펴지 않는다
+  box.addEventListener('click', () => show(true)); form.addEventListener('submit', () => show(false));
+  seek.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !who.hidden) { e.preventDefault(); box.focus(); show(false); } else if (e.key === 'ArrowDown' && e.target === box) show(true); });
+  seek.addEventListener('focusout', () => setTimeout(() => { if (document.hasFocus() && !seek.contains(document.activeElement)) show(false); }));
+  const mark = (n, b) => { const list = b.closest('.people'), on = FIND.star(n); swap(() => { fill(); ([...list.children].find((x) => x.dataset.n === n)?.querySelector('.star') ?? box).focus(); }); if (on) sums(); };
+  const paint = () => { for (const el of favs.children) { const s = FIND.sum(el.dataset.n), to = el.querySelector('.moved'); to.replaceChildren(...(s?.n ? [change(s.d)] : [])); to.title = s?.n ? `최근 15일 경쟁전 ${s.n}판 합계` : ''; } };
+  const sums = () => { paint(); FIND.freshen().then((r) => { if (r && favs.isConnected) paint(); }); };
+  fill();
   const shelfOf = (list) => h('.shelf', {}, list.slice(0, 3).map((g) => h(`button.shot${g.rank === 1 ? '.win' : ''}`, { onclick: (e) => { FIND.as(g.who); enter(e.currentTarget, g.id); } }, h('.pic', { style: mapPic(g.map) }), h('b', {}, g.rank ? `#${g.rank}` : '-'), h('span', {}, mapName(g.map)), h('small', {}, `${g.who?.name ?? ''} · ${g.kills}킬`)))), cards = shelfOf(seen), ready = shelfOf(FIND.fresh());
   const mine = FIND.mine() && h('section', {}, h('header.today', {}, dayTitle(), h('button.quiet', { onclick: renew }, '새로고침')), daySum());
   return swap(() => {
     if (location.hash.length > 1 && location.hash !== '#p') return;
     app.replaceChildren(hub(corner(),
-      h('.home', {}, title(''), form, who.children.length > 0 && who, mine, ready.children.length > 0 && h('section', {}, h('h2', {}, '새 매치'), ready), seen.length > 0 && h('section', {}, h('h2', {}, '이어 보기'), cards),
+      h('.home', {}, title(''), seek, h('section.favs', {}, h('h2', {}, '즐겨찾기'), favs), mine, ready.children.length > 0 && h('section', {}, h('h2', {}, '새 매치'), ready), seen.length > 0 && h('section', {}, h('h2', {}, '이어 보기'), cards), foeBox(),
       !FIND.linked() && h('aside.with-bot', {}, h('p', {}, h('b', {}, '디스코드 봇과 함께 써야 하는 앱입니다'), '오른쪽 버튼을 눌러 디스코드 봇을 내 서버에 추가해주세요'), addBot('.main', '디스코드 봇 추가')))));
-    form.querySelector('input').focus(); scrollTo(0, 0); rise([...who.children, ...ready.children, ...cards.children]);
+    box.focus(); scrollTo(0, 0); rise([...favs.children, ...ready.children, ...cards.children]); sums();
   });
+}
+// 풀린 정지: 며칠이었는지와 기간. 서버가 하루에 한 번 확인하므로 하루쯤 다를 수 있다. 시작을 못 봤으면 '이상'
+function served([from, to, sure]) {
+  const day = (t) => new Date(t).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
+  return `${Math.max(1, Math.round((to - from) / 86_400_000))}일 ${sure ? '' : '이상 '}정지 · ${sure ? `${day(from)}~` : ''}${day(to)} 해제`;
+}
+// 우리 팀을 기절시키거나 죽인 상대 중 정지된 사람. 누르면 그 매치. 첫 화면에는 정지 중인 최근 3명, 편의기능(full)에는 풀린 사람까지 모두
+let scanning = null; // 확인하는 동안 첫 화면을 다시 그려도 이어서 보인다
+function foeBox(full) {
+  const count = h('small'), list = h('div'), go = h('button.quiet.scan', { disabled: !!scanning, onclick: () => scan() }, scanning ?? '최근 매치 확인'), box = h('section', { hidden: !full }, h('header.today', {}, full ? count : h('h2', {}, '제재된 우리팀을 죽인 상대', count), go), list);
+  const draw = async () => {
+    const { all, wait, banned, freed } = await FIND.foes(), many = FIND.watched().length > 1;
+    box.hidden = !full && !FIND.watched().length; count.textContent = all ? `${all}명 중 ${banned.length}명${full && freed.length ? ` · 해제 ${freed.length}명` : ''}${wait ? ` · 확인 대기 ${wait}명` : ''}` : '';
+    list.replaceChildren(...(full ? [...banned, ...freed] : banned.slice(0, 3)).map((f) => h(`button.caught${f.ban ? '' : '.freed'}`, { onclick: () => { FIND.as(f.by); location.hash = f.id; } }, h('b', {}, f.name), h('span', {}, !f.ban ? served(f.freed) : f.ban === 'TemporaryBan' ? `기간 정지 · 확인 ${Math.floor((Date.now() - f.since) / 86_400_000) + 1}일째` : '영구 정지'), h('small', {}, `${many ? `${f.by.name} · ` : ''}${mapName(f.map)} · ${since(f.at)}`))),
+      ...(!full && banned.length > 3 ? [h('button.more', { onclick: () => { location.hash = 'tools/foes'; } }, `${banned.length}명 모두 보기`)] : full && !banned.length && !freed.length ? [h('p.none', {}, '제재된 상대 없음')] : []));
+  };
+  const fresh = async () => { await draw(); if (await FIND.askBans() && box.isConnected) await draw(); };
+  const scan = async () => {
+    const say = (text) => { scanning = text; for (const el of document.querySelectorAll('.scan')) { el.disabled = !!text; el.textContent = text ?? '최근 매치 확인'; } };
+    say('찾는 중');
+    const r = await FIND.scan((i, n) => say(`${i + 1}/${n}`)).catch((e) => (console.error(e), { failed: 0 })); say(null);
+    toast(...(r.done ? [`매치 ${r.done}개 확인`] : r.done === 0 && !r.stopped ? ['새로 확인할 매치 없음'] : r.stopped ? ['확인 멈춤'] : r.wait ? [`검색 한도, ${r.wait}초 후 다시`] : r.none ? ['없는 닉네임'] : trouble(lost('확인 실패', r), 3, r)));
+    if (box.isConnected) fresh().catch(console.error); else if (location.hash.length < 2) finder();
+  };
+  fresh().catch(console.error);
+  return box;
 }
 const dayTitle = () => { const d = lastDay(FIND.recent() ?? { rows: [], points: [] }); return h('h2', {}, !d || dayKey(d.at) === dayKey(Date.now()) ? '오늘' : ago(d.at - 6 * 3600_000), h('small', {}, FIND.mine())); };
 // 내 마지막 날 요약. 화살표는 그 전 매치 평균보다 나은지(순위는 낮을수록 나음)
@@ -301,7 +343,7 @@ function daySum() {
 async function renew(e) {
   const b = e.currentTarget; b.disabled = true; b.textContent = '찾는 중';
   const [r] = await Promise.all([FIND.refresh(), beat()]); b.disabled = false; b.textContent = '새로고침';
-  if (!r.stopped) toast(r.found ? `새 매치 ${r.found}개` : r.found === 0 ? '새 매치 없음' : r.wait ? `검색 한도, ${r.wait}초 후 다시` : r.none ? '없는 닉네임' : '새로고침 실패, 인터넷 연결 확인');
+  if (!r.stopped) toast(...(r.found ? [`새 매치 ${r.found}개`] : r.found === 0 ? ['새 매치 없음'] : r.wait ? [`검색 한도, ${r.wait}초 후 다시`] : r.none ? ['없는 닉네임'] : trouble(lost('새로고침 실패', r), 3, r)));
 }
 // 누른 것의 지도 그림이 커지면서 판으로 들어간다
 const enter = (el, id) => { const pic = el.querySelector('.pic'); if (pic) pic.style.viewTransitionName = 'field'; location.hash = id; };
@@ -356,7 +398,7 @@ async function player(name, again) {
   if (again || shelf?.name !== name) {
     shelf = null; const wait = plain(h('.rows', { 'aria-busy': 'true', 'aria-label': '불러오는 중' }, h('.sheet', {}, Array.from({ length: 9 }, (_, i) => h('.m.bone', { style: `--d:${i * 90}ms` })))));
     const r = await FIND.search(name, again); await wait; if (!on()) return;
-    if (!r.id) return plain(h('p.none', {}, r.none ? '없는 닉네임 (대소문자 구분, 스팀만)' : r.wait ? `검색 한도, ${r.wait}초 후 새로고침` : '검색 실패, 인터넷 연결 확인'));
+    if (!r.id) return plain(h('p.none', {}, r.none ? '없는 닉네임 (대소문자 구분, 스팀만)' : r.wait ? `검색 한도, ${r.wait}초 후 새로고침` : trouble(lost('검색 실패', r), 3, r)));
     const st = { name, id: r.id, ids: r.matches, points: r.points ?? [], asked: 0, rows: [], type: '', map: '', y: 0 };
     await grow(st); if (!on()) return;
     shelf = st; FIND.remember(name, st.rows);
@@ -375,7 +417,7 @@ function arrived(name, rows, points, changed) {
     if (page) { st.y = scrollY; return void player(name); }
   }
   const home = location.hash.length < 2 && !document.querySelector('.seek input')?.value;
-  if (home && (rows.length || changed)) finder(); else if (rows.length) toast('새 매치 준비됨');
+  if (home && (rows.length || changed)) finder(!!document.querySelector('.past:not([hidden])')); else if (rows.length) toast('새 매치 준비됨');
 }
 async function grow(st) {
   const ids = st.ids.slice(st.asked, st.asked + 20), got = await Promise.all(ids.map((id) => FIND.row(id, st.id)));
@@ -384,6 +426,7 @@ async function grow(st) {
 
 async function list() {
   const [all, points] = await Promise.all([api('matches'), api('points').catch((e) => { if (e.message === 'login') throw e; return []; })]);
+  if (all.failed) throw all;
   if (location.hash.length > 1) return;
   if (shelf?.name !== '') shelf = { name: '', type: '', map: '', y: 0 };
   shelf.rows = all; shelf.points = Array.isArray(points) ? points : [];
@@ -405,12 +448,11 @@ function game(g, st, point) {
     h('button.dots', { 'aria-label': '매치 메뉴', 'aria-haspopup': 'menu', onclick: menu }, '⋯'));
 }
 
-const SITE = 'https://pubg-review.devsworker.workers.dev';
 // 판 파일(.bokgi) 내려받기. 읽는 쪽은 desktop/file.cjs. row: 목록 한 줄(앱 검색에서는 서버 목록이 없어 이것을 담는다), seen: 판 화면에서 이미 받은 것
 async function saveFile(id, row, seen = {}) {
   const n = (v) => String(v).padStart(2, '0');
   try {
-    const [pack, all] = await Promise.all(FIND ? [FIND.pack(id), [row ?? await FIND.row(id, FIND.who()?.id)]] : [api(`match/${id}`), api('matches')]); if (pack.failed) throw new Error('pack');
+    const [pack, all] = await Promise.all(FIND ? [FIND.pack(id), [row ?? await FIND.row(id, FIND.who()?.id)]] : [api(`match/${id}`), api('matches')]); if (pack.failed) throw pack;
     const who = JSON.stringify(pack.players.map((p) => p.a).filter((a) => a.startsWith('account.')));
     const [habits, level, tickets, clans] = await Promise.all([seen.habits ?? (FIND ? [] : api(`habits/${id}`)), seen.level ?? api(`level/${id}`), FIND ? {} : api('tickets', { method: 'POST', body: who }),
       seen.clans ?? api('clans', { method: 'POST', body: who }).then((r) => r.names ?? {}, () => ({}))]);
@@ -418,7 +460,7 @@ async function saveFile(id, row, seen = {}) {
     const file = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).blob(), d = new Date(pack.at);
     const a = h('a', { href: URL.createObjectURL(file), download: `배그 ${(MAPS[pack.map] ?? [pack.map])[0]} ${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())} ${n(d.getHours())}${n(d.getMinutes())}.bokgi` });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-  } catch (e) { if (e.message !== 'login') { console.error(e); toast('다운로드 실패'); } }
+  } catch (e) { if (e.message !== 'login') { console.error(e); toast(...trouble('다운로드 실패', 5, e)); } }
 }
 // 목록에서 판을 우클릭(또는 메뉴 키)하면 뜨는 메뉴
 function rowMenu(e, g) {
@@ -440,10 +482,10 @@ async function open(id, at, whose, share) {
   const moved = app.querySelector('.hub') ? swap(load).then((t) => t?.finished) : load();
   const [pack, all, habits] = await Promise.all(FIND ? [FIND.pack(id), FIND.row(id, FIND.who()?.id).then((r) => [r]), []] : [api(`match/${id}`), api('matches'), api(`habits/${id}`)]);
   await moved; if (location.hash !== here) return;
-  if (pack.failed) return app.replaceChildren(h('.gate', {}, h('h1', {}, pack.state === 'wait' ? '수집 중' : '기록 없음'), h('p', {}, pack.state === 'wait' ? '1~2분 후 새로고침' : '보관 기간(14일) 만료 또는 수집 실패'), h('p', {}, h('br'), h('a.btn', { href: listHref() }, '매치 목록'), FIND && [' ', h('a.btn', { href: `${SITE}/${location.hash}`, target: '_blank' }, '웹으로 열기')])));
+  if (pack.failed) return app.replaceChildren(h('.gate', {}, h('h1', {}, pack.state === 'wait' ? '수집 중' : '기록 없음'), h('p', {}, pack.state === 'wait' ? '1~2분 후 새로고침' : '보관 기간(14일) 만료 또는 수집 실패'), pack.state !== 'wait' && h('p.dim', {}, trouble('', 4, pack)), h('p', {}, h('br'), h('a.btn', { href: listHref() }, '매치 목록'), FIND && [' ', h('a.btn', { href: `${SITE}/${location.hash}`, target: '_blank' }, '웹으로 열기')])));
   const row = all.find((x) => x.id === id), team = pack.players.find((p) => p.a === whose)?.t; // whose: 링크를 올린 쪽 팀으로 연다
   new View(new Match(pack), team === undefined ? row : { ...row, info: { ...row?.info, team } }, at, habits.failed ? [] : habits);
-  if (FIND && row?.info) FIND.opening(id, row.info);
+  if (FIND && row?.info) { FIND.opening(id, row.info); FIND.note(pack, FIND.who()).catch(console.error); }
   if (share) view.share();
 }
 
@@ -521,7 +563,7 @@ let fromTools = '';
 const rpBack = () => h('a.btn', { href: fromTools || listHref() }, fromTools ? '← 편의기능' : '← 매치 목록');
 async function rpPage() {
   const all = await api('rp');
-  if (all.failed) throw new Error('rp');
+  if (all.failed) throw all;
   const modes = [...new Set(all.map((r) => r.mode))], mine = all.find((r) => r.mine);
   let mode = mine?.mode ?? modes[0], model = fit(all.filter((r) => r.mode === mode)), tab = 'cube', sel = [6, 1, 0];
   let score = (mine ? mine.s + mine.delta : Number(localStorage.rp)) || 2500;
@@ -624,7 +666,7 @@ class View {
     if (DESK) return globalThis.open(`${SITE}/#${this.spot()}~share`);
     if (!confirm('디스코드 #배그전적에 지금 장면 공유')) return;
     const r = await api(`share/${m.id}`, { method: 'POST', body: JSON.stringify({ at, whose }) }).catch(() => ({ failed: 0 }));
-    toast(r.failed === undefined ? '공유함' : r.failed === 429 ? '잠시 후 다시' : '공유 실패');
+    toast(...(r.failed === undefined ? ['공유함'] : r.failed === 429 ? ['잠시 후 다시'] : trouble('공유 실패', 7, r)));
   }
   // PC 앱으로 여는 판 파일. 이 화면에서 본 것(습관·티어·클랜)도 담는다
   async save(btn) {
@@ -1003,7 +1045,7 @@ class View {
     if (rp === undefined) return this.canAsk(i) ? [head, h('button.btn', { onclick: async (e) => {
       const b = e.currentTarget; b.disabled = true; b.textContent = '조회 중';
       const r = await api(`tier/${p.a}`).catch(() => ({ failed: true }));
-      if (r.rounds) this.rps.set(i, r.rp); else toast(r.busy ? '조회 한도, 1분 후 다시' : r.failed ? '조회 실패' : '이번 시즌 경쟁전 기록 없음');
+      if (r.rounds) this.rps.set(i, r.rp); else toast(...(r.busy ? ['조회 한도, 1분 후 다시'] : r.failed !== undefined ? trouble('조회 실패', 6, r) : ['이번 시즌 경쟁전 기록 없음']));
       if (this.tab === '선수') this.side();
     } }, '티어 조회')] : null;
     const [tier, floor] = floorOf(rp), base = this.level.base.find((x) => x.mode === m.mode && x.floor === floor);
@@ -1018,7 +1060,7 @@ class View {
     const tier = (i) => { const s = this.tiers.get(i); return s ?? (!this.canAsk(i) ? '' : h('button.btn', { 'aria-label': `${m.name(i)} 시즌 티어 조회`, onclick: async (e) => {
       const b = e.currentTarget; b.disabled = true; b.textContent = '조회 중';
       const r = await api(`tier/${m.players[i].a}`).catch(() => ({ failed: true }));
-      if (r.failed || r.busy) { b.disabled = false; b.textContent = '티어 조회'; return toast(r.busy ? '조회 한도, 1분 후 다시' : '조회 실패'); }
+      if (r.failed !== undefined || r.busy) { b.disabled = false; b.textContent = '티어 조회'; return toast(...(r.busy ? ['조회 한도, 1분 후 다시'] : trouble('조회 실패', 6, r))); }
       this.tiers.set(i, r.rounds ? `${r.tier} ${r.rp}점, ${r.rounds}판 ${r.wins}승, 평균 딜량 ${r.dmg}, KDA ${r.kda} (${MODES[r.mode] ?? r.mode})` : '이번 시즌 경쟁전 기록 없음'); b.replaceWith(this.tiers.get(i));
     } }, '티어 조회')); };
     return [h('h3', {}, '킬러 정보'), l.map((x) => h('.killer', {}, h('div', {}, h('a', { href: `https://op.gg/pubg/user/${encodeURIComponent(m.name(x.i))}`, target: '_blank', rel: 'noreferrer', style: `color:${this.color(x.i)}` }, m.tag(x.i)), h('small', {}, `기절 ${x.knock}, 킬 ${x.kill}: ${[...x.how].join(', ')}`)), h('small.tier', {}, tier(x.i))))];
@@ -1210,14 +1252,14 @@ class View {
 // 박격포: 내 위치와 목표를 차례로 누르면 조준 거리
 function mortarPage(map) {
   if (!READY.includes(map)) return FIND ? location.replace('#tools/mortar') : app.replaceChildren(h('.hub', {}, h('header.topbar', {}, h('a.home-link', { href: listHref(), 'aria-label': '매치 목록' }, '←'), h('h1', {}, '박격포')), TOOLS.guns()));
-  const root = h('div'), end = (app.replaceChildren(h('.hub.mortar-page', {}, h('header.topbar', {}, h('a.home-link', { href: FIND ? fromTools || '#tools/mortar' : '#mortar', 'aria-label': '뒤로' }, '←'), h('h1', {}, `박격포 ${MAPS[map][0]}`)), root)), mortar(root, map));
+  const root = h('div'), end = (app.replaceChildren(h('.hub.mortar-page', {}, h('header.topbar', {}, h('a.home-link', { href: FIND ? fromTools || '#tools/mortar' : '#mortar', 'aria-label': '뒤로' }, '←'), h('h1', {}, `박격포 ${MAPS[map][0]}`)), root)), mortar(root, map, (e) => toast(...trouble('높이 지도를 불러오지 못함', 10, e))));
   scrollTo(0, 0); stop = () => { end(); stop = rest; };
 }
 
 async function route() {
   stop();
   const [spot, whose, share] = location.hash.slice(1).split('~'), [id, at] = SAVED ? [SAVED.id] : spot.split('@'); // 판@초~계정~share
-  if (FIND && id === 'rp') return rpPage().catch((e) => { console.error(e); app.replaceChildren(h('.gate', {}, h('h1', {}, '불러오기 실패'), h('a.btn', { href: listHref() }, '매치 목록'))); });
+  if (FIND && id === 'rp') return rpPage().catch((e) => { console.error(e); app.replaceChildren(h('.gate', {}, h('h1', {}, '불러오기 실패'), h('p.dim', {}, trouble('', 8, e)), h('br'), h('a.btn', { href: listHref() }, '매치 목록'))); });
   if (FIND && id === 'tools') return void TOOLS.home();
   if (FIND && id.startsWith('tools/')) { const map = decodeURIComponent(id.slice(6)); if (!TOOLS.has(map)) return location.replace('#tools'); stop = TOOLS.start(map); return; }
   if (FIND && /^mortar(\/|$)/.test(id)) return mortarPage(id.slice(7));
@@ -1231,7 +1273,7 @@ async function route() {
     if (share) history.replaceState(null, '', `#${spot}${whose && `~${whose}`}`); // 새로고침하면 다시 묻지 않게
     if (id === 'rp') await rpPage(); else if (/^mortar(\/|$)/.test(id)) mortarPage(id.slice(7)); else if (id) await open(id, at === undefined ? undefined : Number(at) * 10, whose, share); else await list();
   }
-  catch (e) { if (e.message !== 'login') { console.error(e); app.replaceChildren(h('.gate', {}, h('h1', {}, '불러오기 실패'), h('p', {}, '새로고침 후에도 같으면 디스코드 건의하기'))); } }
+  catch (e) { if (e.message !== 'login') { console.error(e); app.replaceChildren(h('.gate', {}, h('h1', {}, '불러오기 실패'), h('p', {}, trouble('새로고침 후에도 같으면 문의.', 2, e)))); } }
 }
 // 글꼴이 늦게 받아지면 캔버스(지도·시간 막대)를 다시 그린다
 document.fonts?.addEventListener('loadingdone', () => dispatchEvent(new Event('resize')));
