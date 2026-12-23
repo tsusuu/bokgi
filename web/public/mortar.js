@@ -34,6 +34,25 @@ export async function unpack(url) {
   const r = await fetch(url); if (!r.ok) throw new Error(`${url} ${r.status}`);
   return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
+// 지도 그림 한 장을 캔버스에 그리는 것. 전체는 2048로 줄인 그림을, 그보다 크게 보면 보이는 조각만 원래 크기로 그린다.
+// 큰 그림을 통째로 그리면 푸는 동안(0.1초)과 그래픽 카드로 옮기는 동안(0.02초) 화면이 멈춘다. ready: 그림이 와서 다시 그릴 때
+export function ground(name, ready) {
+  let gone = false, asked = false, size = 0, low = null, tiles = [];
+  // 1.3.2까지의 앱은 앱에 없는 .js를 주지 못한다. 그때는 화면에서 푼다
+  const here = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${url} ${r.status}`); return createImageBitmap(await r.blob()); };
+  const ask = (url, part, put) => { const w = new Worker('ground.js', { type: 'module' }); w.onerror = () => { w.terminate(); if (!part) here(url).then((pic) => { if (gone) return pic.close(); put({ size: 0, list: [{ x: 0, y: 0, pic }] }); ready(); }, console.error); }; w.onmessage = ({ data }) => { w.terminate(); if (data.error) return console.error(data.error); if (gone) return data.list.forEach((t) => t.pic.close()); put(data); ready(); }; w.postMessage({ url, part }); };
+  const url = `maps/${name}.webp`; ask(`maps/${name}_s.webp`, 0, (r) => { low ??= r.list[0].pic; }); ask(url, 0, (r) => { low?.close(); low = r.list[0].pic; size = r.size; });
+  return {
+    // x, y, side: 그림이 놓일 자리와 크기. w, h: 보이는 넓이. d: 그 단위 하나가 몇 픽셀인지
+    draw(g, x, y, side, w, h, d) {
+      if (!low) return; g.drawImage(low, x, y, side, side);
+      if (!size || side * d <= low.width * 1.05) return;
+      if (!asked) { asked = true; ask(url, 1024, (r) => { tiles = r.list; }); }
+      const k = side / size; for (const t of tiles) { const u = x + t.x * k, v = y + t.y * k, a = t.pic.width * k, b = t.pic.height * k; if (u < w && v < h && u + a > 0 && v + b > 0) g.drawImage(t.pic, u, v, a, b); }
+    },
+    end() { gone = true; low?.close(); for (const t of tiles) t.pic.close(); low = null; tiles = []; },
+  };
+}
 export const heights = async (map) => decode(await unpack(`maps/${MAPS[map][2]}_h.webp`), MAPS[map][1]);
 
 export function measure(field, a, b) {
@@ -64,15 +83,15 @@ export function mortar(root, map = READY[0], lost = () => {}) {
   const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text ?? '' });
   const box = el('div', 'mortar'), cv = el('canvas', ''), say = el('p', 'mortar-say');
   cv.setAttribute('aria-label', '박격포 지도'); say.setAttribute('role', 'status'); box.append(cv, say); root.replaceChildren(box);
-  const size = MAPS[map][1], img = new Image();
+  const size = MAPS[map][1];
   let pic, field, failed, line, cam, w, hh, d, gone;
   const g = cv.getContext('2d'), down = new Map(), X = (p) => (p.x - cam.x) * cam.z + w / 2, Y = (p) => (p.y - cam.y) * cam.z + hh / 2;
   const at = (e) => { const r = cv.getBoundingClientRect(); return { x: ((e.clientX - r.left) * w / r.width - w / 2) / cam.z + cam.x, y: ((e.clientY - r.top) * hh / r.height - hh / 2) / cam.z + cam.y }; };
   const keep = (p) => ({ x: Math.max(0, Math.min(size, p.x)), y: Math.max(0, Math.min(size, p.y)) });
 
   async function open() {
-    cam = { x: size / 2, y: size / 2, z: Math.min(w, hh) / size }; img.onload = async () => { pic = await createImageBitmap(img); if (gone) pic.close(); else paint(); }; // 그림 그대로 그리면 배율이 바뀔 때마다 다시 풀어서 끊긴다
-    img.src = `maps/${MAPS[map][2]}.webp`; paint();
+    cam = { x: size / 2, y: size / 2, z: Math.min(w, hh) / size };
+    pic = ground(MAPS[map][2], () => paint()); paint();
     // shortcut: 그림이 아니라 gzip 자료. 1.3.2까지의 앱은 앱에 없는 파일을 .webp만 웹에서 받아 준다. 옛 앱을 안 쓰게 되면 이름을 바꾼다
     try {
       field = await heights(map);
@@ -91,7 +110,7 @@ export function mortar(root, map = READY[0], lost = () => {}) {
   function paint() {
     if (!w) return;
     g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = '#0f1a1d'; g.fillRect(0, 0, w, hh);
-    if (pic) g.drawImage(pic, X({ x: 0 }), Y({ y: 0 }), size * cam.z, size * cam.z);
+    pic?.draw(g, X({ x: 0 }), Y({ y: 0 }), size * cam.z, w, hh, d);
     if (!line) return;
     const [a, b] = line, ax = X(a), ay = Y(a), tx = X(b), ty = Y(b); let bx = tx, by = ty, long = Math.hypot(bx - ax, by - ay);
     if (a === b) { point(ax, ay, 4, BLUE); return; } // 목표를 아직 안 고름(터치는 따라오는 선이 없다)
@@ -198,5 +217,5 @@ export function mortar(root, map = READY[0], lost = () => {}) {
     d = devicePixelRatio || 1; cv.width = Math.round(w * d); cv.height = Math.round(hh * d); first ? open() : paint();
   });
   watch.observe(cv);
-  return () => { halt(); watch.disconnect(); gone = true; pic?.close(); box.remove(); };
+  return () => { halt(); watch.disconnect(); gone = true; pic?.end(); box.remove(); };
 }

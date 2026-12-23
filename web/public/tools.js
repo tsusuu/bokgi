@@ -3,8 +3,8 @@ import { SPOTS } from './spots.js';
 import { gcoinPlan, gcoinRate, PACKS, MAX_COIN } from './gcoin.js';
 import { fit, tierOf, bandOf, climb, forecast, bell, levers, TOP } from './rp.js';
 import { PLACE, MAPS } from './review.js';
-import { READY, N, heights, unpack } from './mortar.js';
-import { MID, blue, extend, grid, gridded, jump, locate, mates, painted, ring, route, FAR, KEYS, SKY, SKIES, sooner } from './flight.js';
+import { READY, N, ground as chart, heights, unpack } from './mortar.js';
+import { MID, extend, jump, FAR, KEYS, SKY, SKIES, sooner } from './flight.js';
 import { RADII, CROWD, GAMES, LAND, WHY, BETTER, advise, good, heat, move, nexts, share, terrain, tint } from './odds.js';
 import { WHYS } from './deaths.js';
 import { pace, roads, byCar, onFoot, SPEED, TIERS } from './drive.js';
@@ -61,6 +61,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
   // ── 도구 목록 ── 맵과 도구가 모두 타일. 누르면 그 도구가 열린다. to: 다른 화면으로 가는 타일
   const APPS = {
     event: ['이벤트·상점', '#ff8a7a', 'M4 5h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM5 10v9h14v-9zM7 2h2v3H7zM15 2h2v3h-2zM7 12h4v4H7z', (at) => { dates(at); load().then(() => dates(at, true)); }],
+    esports: ['e스포츠', '#c6f04d', 'M7 6h10a5 5 0 0 1 5 5.500l-.6 5a2.700 2.700 0 0 1-4.900 1.200L15 15H9l-1.500 2.700a2.700 2.700 0 0 1-4.900-1.200l-.6-5A5 5 0 0 1 7 6zM7 8.500v1.750H5.250v1.750H7v1.750h1.750V12h1.750v-1.750H8.750V8.500zM16 8.500a1.250 1.250 0 1 0 0 2.500 1.250 1.250 0 0 0 0-2.500zM18 11.500a1.250 1.250 0 1 0 0 2.500 1.250 1.250 0 0 0 0-2.500z', (at) => { esports(at); load().then(() => esports(at, true)); }],
     goal: ['목표 티어', '#f7b52c', 'M5 2h2v20H5zM8 3h12l-3 5 3 5H8z', goals],
     table: ['점수 기준표', '#7fb4ff', 'M3 13h4v8H3zM10 8h4v13h-4zM17 3h4v18h-4z', { to: () => 'rp' }],
     top: ['랭킹', '#ffb86b', 'M3 7l5 4 4-7 4 7 5-4-2 11H5zM5 19h14v2H5z', (at) => { ladder(at); }],
@@ -119,6 +120,24 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     const now = Date.now(), list = (info?.dates ?? []).filter((d) => d.end > now).sort((a, b) => (a.start > now) - (b.start > now) || (a.start > now ? a.start - b.start : a.end - b.end));
     at.replaceChildren(...list.map((d) => { const soon = d.start > now, ms = (soon ? d.start : d.end) - now; return h(`a${soon ? '.soon' : ms < 2 * DAY ? '.last' : ''}`, { href: `https://pubg.com${d.url}`, target: '_blank', rel: 'noreferrer', title: `${new Date(d.start).toLocaleString('ko-KR')} ~ ${new Date(d.end).toLocaleString('ko-KR')}` }, h('b', {}, d.kind === 'maint' ? '점검' : d.title), h('span', {}, soon ? `${left(ms)} 뒤` : left(ms))); }), ...(list.length ? [] : [h('p.dim', {}, info ? '진행 중 없음' : done ? trouble('불러오기 실패', 8, bad) : '불러오는 중')]));
   }
+  // e스포츠: 대회 일정, 하이라이트, 소식. 모두 밖의 원문으로 보낸다. 로스터와 날짜별 기록은 공식 페이지로
+  function esports(at, done) {
+    const now = Date.now(), data = info?.esports, SITE = 'https://pubgesports.com/ko', out = (cls, href, ...kids) => h(`a${cls}`, { href, target: '_blank', rel: 'noreferrer' }, ...kids), tube = (id) => `https://www.youtube.com/watch?v=${id}`;
+    const date = (t) => new Date(t).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short' }), ago = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+    const links = h('nav.go', { 'aria-label': '공식 페이지' }, out('.btn', `${SITE}/teams`, '전체 팀'), out('.btn', `${SITE}/schedule`, '전체 일정'));
+    if (!data?.days.length && !data?.news.length) return void at.replaceChildren(h('.esports', {}, links, h('p.dim', {}, !done ? '불러오는 중' : info ? '수집 중' : trouble('불러오기 실패', 8, bad))));
+    const next = data.days.filter((d) => d.end > now), past = data.days.filter((d) => d.end <= now).reverse();
+    const day = (d) => { const live = d.at <= now && d.end > now; return h(`li${live ? '.live' : ''}`, {}, h('time', {}, date(d.at)), h('span', {}, h('b', {}, d.cup), ` ${d.t}`),
+      live ? out('.on', SITE, 'LIVE') : d.at > now ? h('small', {}, `${new Date(d.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false })} · ${left(d.at - now)} 뒤`) : d.yt && out('', tube(d.yt), '영상'), d.at <= now && out('', `${SITE}/tournament/${d.id}`, '기록')); };
+    const part = (name, cls, rows) => rows.length > 0 && h('section', {}, h('h2', {}, name), h(cls, {}, rows));
+    at.replaceChildren(h('.esports', {}, links,
+      part('대회 일정', 'ul.days', next.slice(0, 12).map(day)),
+      part('지난 경기', 'ul.days', past.slice(0, next.length ? 5 : 9).map(day)),
+      ...data.cups.map((c) => part(`${c.cup} 참가팀`, '.squads', c.teams.map((t) => h('details', {}, h('summary', {}, t.n), h('p', {}, t.p.join(' · ') || '닉네임 수집 중'), out('', `${SITE}/teams/${t.id}`, '팀 지표'))))),
+      part('소식', '.events', data.news.slice(0, 8).map((n) => out('', n.u, h('b', { title: n.t }, n.t), h('span', {}, `${n.by} · ${ago(n.at)}`)))),
+      part('하이라이트', '.events', data.clips.slice(0, 5).map((c) => out('', tube(c.yt), h('b', { title: c.t }, c.t), h('span', {}, ago(c.at))))),
+    ));
+  }
   // 아시아 경쟁전 상위 500위. 누르면 그 사람의 매치 목록. 나와 즐겨찾기는 색을 넣고 맨 위에 한 번 더 보인다
   let top = null;
   async function ladder(at) {
@@ -145,7 +164,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     if (!model) at.replaceChildren(h('p.dim', {}, '기록이 더 쌓이면 표시'));
     return model;
   }
-  const odds = (name, control) => h('.odds', {}, h('span', {}, name), control), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const odds = (name, control) => h('.odds', {}, h('span', {}, name), control);
   const slide = (label, lo, hi, step, now, pick) => { const el = h('input', { type: 'range', min: lo, max: hi, step, 'aria-label': label }), paint = () => el.style.setProperty('--v', `${(el.value - lo) / (hi - lo) * 100}%`); el.value = now; el.oninput = () => { paint(); pick(Number(el.value)); }; paint(); return el; };
   // 점수 한 줄: 직접 쓰는 칸, 막대, 그 점수의 티어. 막대 밖의 점수(마스터 위)는 칸에 쓴다
   function score(label, pick) {
@@ -315,9 +334,11 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
   // ── 디스코드로 로그인 ── 브라우저에서 한 번 확인하면 앱과 웹이 함께 로그인된다
   // 오른쪽 위: 디스코드 이름과 작동하는 서버. 서버를 누르면 바꿀 수 있는 목록이 펼쳐진다
   const guild = async (id) => { find.keep({ ...find.linked(), guild: id }); const r = await find.ask('me'); if (r.name) find.keep({ ...find.linked(), pubg: r.pubg }); again(); };
+  const leave = async () => { const r = await find.ask('leave'); if (r.none) again(); return r; }; // 열쇠만 지운다. PC에 쌓인 기록은 그대로
   const link = () => {
     const l = find.linked(), g = l?.guilds?.find((x) => x.id === l.guild), who = h('button', { onclick: () => linking(), title: l ? '디스코드 로그인' : null }, l?.name ?? '디스코드로 로그인');
-    if (!g?.name) return who;
+    const out = l && h('button', { onclick: async () => { out.disabled = true; const r = await leave(); if (!r.none) { out.disabled = false; say.replaceChildren(...trouble('로그아웃 실패, 다시', 9, r)); out.after(say); } } }, '로그아웃'), say = h('span', { role: 'alert' });
+    if (!g?.name) return [who, out];
     const shut = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !menu.contains(e.target) && e.target !== at) { menu.remove(); at.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', shut); removeEventListener('keydown', shut); } };
     const menu = h('.guild-menu', { role: 'menu' }, l.guilds.map((x) => h('button', { role: 'menuitemradio', 'aria-checked': x.id === g.id, onclick: () => { menu.remove(); if (x.id !== g.id) guild(x.id); } }, x.name)));
     const at = h('button.guild-name', { 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: '작동할 서버', onclick: () => {
@@ -325,7 +346,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
       menu.style.left = `${at.offsetLeft}px`; at.after(menu); at.setAttribute('aria-expanded', 'true'); menu.querySelector('[aria-checked=true]')?.focus();
       addEventListener('pointerdown', shut); addEventListener('keydown', shut);
     } }, g.name);
-    return [who, at];
+    return [who, at, out];
   };
   // 브라우저가 디스코드 확인을 마치고 bokgi://open/link-<c>로 이 앱을 열면 여기로 온다. 앱이 가진 열쇠를 내야 연결된다
   async function finish(c) {
@@ -352,7 +373,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
         if (r.pubg) { find.keep({ ...l, pubg: r.pubg }); return done(); }
         say.replaceChildren(...(r.text ? [r.text] : trouble('등록 실패, 다시', 9, r)));
       } }, name, go);
-      body.replaceChildren(line('디스코드', h('b', {}, l.name), h('button.quiet', { onclick: async () => { const r = await find.ask('leave'); if (!r.none) return void say.replaceChildren(...trouble('로그아웃 실패, 다시', 9, r)); ready(); again(); } }, '로그아웃')),
+      body.replaceChildren(line('디스코드', h('b', {}, l.name), h('button.quiet', { onclick: async () => { const r = await leave(); if (!r.none) return void say.replaceChildren(...trouble('로그아웃 실패, 다시', 9, r)); ready(); } }, '로그아웃')),
         line('배그 닉네임', l.pubg ? h('b', {}, l.pubg) : form), say);
     };
     document.body.append(box); box.showModal();
@@ -369,49 +390,19 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
   const gunOf = (map) => READY.find((k) => MAPS[k][0] === map);
   const guns = () => h('.gun-maps', {}, READY.map((k) => h('button.shot', { onclick: (e) => enter(e.currentTarget, `mortar/${k}`) }, h('.pic', { style: `background-image:url(maps/${MAPS[k][2]}_s.webp)` }), h('b', {}, MAPS[k][0]))));
   // 낙하지점: 게임 지도 캡처에서 비행기 경로를 읽고, 누른 곳에 가장 빨리 닿는 뛰어내릴 곳을 보인다. 경로는 끌어서 그리거나 고칠 수도 있다
-  const pixels = (pic, [x, y, w, h = w], n, m = n) => { const c = document.createElement('canvas'); c.width = n; c.height = m; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(pic, x, y, w, h, 0, 0, n, m); return { data: g.getImageData(0, 0, n, m).data, w: n, h: m }; };
-  const picture = async (url) => createImageBitmap(await (await fetch(url)).blob());
-  // 캡처가 어느 맵의 어디인지 찾고, 같은 자리의 앱 지도를 나란히 준다
-  async function onMap(file, zone = false) {
-    const pic = await createImageBitmap(file), { width: w, height: h } = pic, small = {}, cells = {};
-    await Promise.all(Object.entries(places).filter(([, p]) => p.pic).map(async ([m, p]) => { const b = await picture(`maps/${p.pic}_s.webp`); small[m] = pixels(b, [0, 0, b.width], b.width); cells[m] = p.side / 102; }));
-    // 격자가 보이면 격자로 자리와 화면이 늘어난 비율(wide)을 정한다. 안 보이면 그림으로 찾고, 16:10과 4:3을 16:9로 늘인 화면도 본다
-    const all = pixels(pic, [0, 0, w, h], w, h), g = grid(all); let at = g && gridded(all, g, small, cells), wide = at ? g.x[0] / g.y[0] : 1, square = at && [(w - h * wide) / 2, 0, h * wide, h];
-    // 전체 지도는 조금 늘어나도 웬만큼 닮아 보여, 비율을 모두 견줘 가장 잘 맞는 것을 쓴다. 맵은 처음 찾은 것만 다시 본다
-    for (const v of at ? [] : [1, 10 / 9, 4 / 3]) { const side = Math.min(w / v, h), cut = [(w - side * v) / 2, (h - side) / 2, side * v, side], q = locate(pixels(pic, cut, 480), at ? { [at.map]: small[at.map] } : small); if (q && !(at?.score >= q.score)) { at = q; square = cut; } }
-    if (!at) return null;
-    const big = await picture(`maps/${places[at.map].pic}.webp`), k = big.width, [x0, y0, sw, sh] = square;
-    // 확대한 지도는 화면 양옆까지 이어진다. 블루존이 가장 많이 보이는 쪽을 보고, 팀원은 양옆에서도 찾는다
-    const view = (dx, n = 1000) => { const a = { ...at, x: at.x + dx / sw * at.v }; return { at: a, left: (x0 + dx) / sw, wide: w / sw, shot: pixels(pic, [x0 + dx, y0, sw, sh], n).data, ref: pixels(big, [a.x * k, a.y * k, a.v * k], n).data }; };
-    const room = zone && at.v < .9 ? Math.min(x0, w - x0 - sw) : 0; if (room < sw * .05) return view(0);
-    const bare = (dx) => { const { shot, ref } = view(dx, 200), d = painted(shot, ref, 200); let c = 0; for (let i = 0; i < 40000; i++) if (ref[i * 4 + 3] && !d[i]) c++; return c; };
-    const best = [0, -.5, .5, -1, 1].map((v) => [v * room, bare(v * room)]).reduce((a, b) => (b[1] > a[1] * 1.1 + 200 ? b : a))[0];
-    return { ...view(best), sides: [-room, 0, room].filter((dx) => dx !== best).map((dx) => view(dx)) };
-  }
-  async function readShot(file) {
-    const o = await onMap(file); if (!o) return null;
-    const { at } = o, r = route(o.shot, o.ref, 1000); if (!r) return { map: at.map };
-    // 확대한 지도에서 화면 끝에 걸린 쪽은 잘린 것이라 이어 준다
-    const cut = r.line.map((p) => at.v < .95 && p.some((v) => v < .03 || v > .97));
-    return { map: at.map, line: extend(r.line.map(([x, y]) => [at.x + x * at.v, at.y + y * at.v]), cut) };
-  }
-  // 캡처에서 살아 있는 팀원의 자리(맵 한 변을 1로). 확대한 지도는 양옆 화면에서도 찾아, 가운데에서 못 찾은 번호만 채운다. 화면 구석의 팀원 목록, 킬 기록, 보급 안내, 체력은 가린다
-  function crew(views, zone) {
-    const got = [], tinted = zone ? null : painted(views[0].shot, views[0].ref, 1000).reduce((a, b) => a + b, 0) > 3e5 ? { x: 0, y: 0, r: 0 } : null;
-    for (const { at, shot, left = 0, wide = 1 } of views) {
-      const d = shot.slice(); for (let y = 0; y < 1000; y++) for (let x = 0; x < 1000; x++) { const l = left + x / 1000, r = wide - l; if ((l < .25 && y > 760) || (r < .27 && y > 790) || (r < .42 && y < 130) || (y > 930 && Math.abs(l - r) < .5)) d.fill(0, (y * 1000 + x) * 4, (y * 1000 + x) * 4 + 4); }
-      for (const q of mates(d, 1000, zone ? { x: (zone.x - at.x) / at.v, y: (zone.y - at.y) / at.v, r: zone.r / at.v } : tinted)) if (!got[q.no] && !(q.dim && got.main)) got[q.no] = { ...q, x: at.x + q.x * at.v, y: at.y + q.y * at.v };
-      got.main = true; // 흐린 표시는 가운데 화면에서만 믿는다
-    }
-    return got.filter(Boolean);
-  }
+  // 캡처 읽기는 무거워(한 장에 0.5초 안팎, 느린 PC는 몇 초) 화면과 따로 도는 capture.js가 한다. 한 장마다 새로 띄우고 끝나면 메모리째 치운다
+  const readShot = (file, zone = false) => new Promise((ok, no) => {
+    const w = new Worker('capture.js', { type: 'module' }), end = (f, v) => { w.terminate(); f(v); };
+    w.onmessage = ({ data }) => (data.error ? end(no, new Error(data.error)) : end(ok, data.answer)); w.onerror = (e) => end(no, e);
+    w.postMessage({ file, zone, places: Object.fromEntries(Object.entries(places).filter(([, p]) => p.pic).map(([m, p]) => [m, { pic: p.pic, side: p.side }])) });
+  });
   // 자기장 생존율: 그 자리에 있던 팀이 다음 원까지 살아남을 확률을 맵 전체에 축구 히트맵처럼 겹친다. 캡처를 넣으면 읽은 블루존과 흰 원을 선으로 겹치고, 흰 원까지의 거리도 색에 넣고, 블루존 안의 좋은 자리를 고른다. 팀원 위치도 캡처에서 읽어 남은 사람 수, 지형, 자리로 승리 확률을 낸다. 계산은 모두 이 PC에서, 캡처를 넣을 때만 한다
   const wide = () => lead(READY.map((k) => MAPS[k][0])).filter((m) => places[m]?.pic); // 칸 점수를 잰 맵
   function zones(at) {
     let map = wide()[0] ?? '에란겔', n = 3, men = 4, left = CROWD[2], circle = null, zone = null, squad = [], turn = 0, hot = null, note = null; const ground = {}, plan = svg('g', {}); // 캡처에서 읽은 circle(흰 원)과 zone(블루존), 읽은 팀원 자리 squad: m. note: 못 읽었을 때의 알림. left: 남은 사람(우리 포함)
-    const world = svg('g', {}), layer = svg('svg', { role: 'img' }, world), img = h('.pic'), tip = h('.spot-tip', { hidden: true }), field = h('.field.dropmap.zonemap', {}, img, layer, tip), out = h('.answer', { 'aria-live': 'polite' }), more = h('.jump-plan'), sets = h('.zone-sets'), crowd = h('.zone-sets'), maps = h('.maps', { role: 'group', 'aria-label': '맵' });
+    const world = svg('g', {}), layer = svg('svg', { role: 'img' }, world), tip = h('.spot-tip', { hidden: true }), field = h('.field.dropmap.zonemap', {}, layer, tip), out = h('.answer', { 'aria-live': 'polite' }), more = h('.jump-plan'), sets = h('.zone-sets'), crowd = h('.zone-sets'), maps = h('.maps', { role: 'group', 'aria-label': '맵' });
     const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) take(file.files[0]); file.value = ''; } }), wipe = h('button.btn', { onclick: () => { turn++; circle = zone = note = null; squad = []; cam.go({ x: .5, y: .5, z: 1 }); solve(); } }, '초기화');
-    let k = 1; const cam = camera(field, () => { const { w, h: hh } = cam.size(), { x, y, z } = cam.v, s = cam.side() / 1000, by = `translate(${w / 2 - x * s * 1000}px, ${hh / 2 - y * s * 1000}px) scale(${s})`; img.style.transform = world.style.transform = by; k = .76 / (s || 1); layer.style.setProperty('--k', k); });
+    let k = 1; const cam = camera(field, () => { const { w, h: hh } = cam.size(), { x, y, z } = cam.v, s = cam.side() / 1000, by = `translate(${w / 2 - x * s * 1000}px, ${hh / 2 - y * s * 1000}px) scale(${s})`; world.style.transform = by; k = .76 / (s || 1); layer.style.setProperty('--k', k); });
     const side = () => places[map].side, u = (v) => (v / side() * 1000).toFixed(2), pct = (v) => `${Math.round(v * 100)}%`, say = (big, little) => { more.replaceChildren(); out.replaceChildren(h('b', {}, big), h('small', {}, little)); };
     const pin = (p, ...kids) => svg('g', { transform: `translate(${u(p[0])} ${u(p[1])})` }, svg('g', { class: 'fix' }, ...kids));
     function land() {
@@ -427,7 +418,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     }
     const why = (k, p = hot.at(k)) => { const bits = ground[map].why[Math.floor(p[1] / 20) * LAND + Math.floor(p[0] / 20)]; return [hot.next && `다음 원 ${pct(share(p, n, hot.next))}`, hot.next && `이동 ${Math.round(move(p, n, hot.next))}m`, ...WHY.filter((_, t) => bits >> t & 1)].filter(Boolean).join(' · '); };
     function draw() {
-      const { pic } = places[map]; img.style.background = `url(maps/${pic}.webp) 0 0 / 100% no-repeat`; layer.setAttribute('aria-label', `${map} 자기장 생존율`); tip.hidden = true; wipe.hidden = !area() && !squad.length;
+      const { pic } = places[map]; cam.show(pic); layer.setAttribute('aria-label', `${map} 자기장 생존율`); tip.hidden = true; wipe.hidden = !area() && !squad.length;
       maps.replaceChildren(h('a', { href: '#tools', 'aria-label': '편의기능' }, '←'), ...wide().map((m) => h('button', { 'aria-pressed': m === map, onclick: () => { if (m === map) return; turn++; map = m; circle = zone = note = null; squad = []; cam.set({ x: .5, y: .5, z: 1 }); solve(); } }, m)));
       sets.replaceChildren(h('small', {}, '페이즈'), seg('페이즈', [1, 2, 3, 4, 5, 6, 7].map((v) => [v, v]), n, (v) => { if (v === n) return; n = v; circle = zone = note = null; people(CROWD[n - 1]); solve(); }), h('small', {}, '남은 팀원'), seg('남은 팀원', [1, 2, 3, 4].map((v) => [v, `${v}명`]), men, (v) => { men = v; squad = squad.slice(0, men); solve(); }));
       if (!hot) { world.replaceChildren(); return say('불러오는 중', ''); }
@@ -453,11 +444,11 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
         h('small', {}, `공개 스쿼드 매치 ${GAMES}판 기준`));
     }
     async function take(f) {
-      const my = ++turn; say('읽는 중', ''); await wait(30); let o = null; try { o = await onMap(f, true); } catch (e) { console.error(e); }
+      const my = ++turn; say('읽는 중', ''); let o = null; try { o = await readShot(f, true); } catch (e) { console.error(e); }
       if (my !== turn) return; if (!o) return say('지도를 못 찾음', '지도를 연 화면을 캡처');
       const { at: a } = o; if (!wide().includes(a.map)) return say('지원하지 않는 맵', `${a.map}은 잰 기록이 없음`);
-      map = a.map; note = circle = zone = null; const px = 1000 / side() / a.v, real = (c) => c && { x: (a.x + c.x * a.v) * side(), y: (a.y + c.y * a.v) * side(), r: c.r * 1000 / px }, b = blue(o.shot, o.ref, 1000, side() * px), w = real(ring(o.shot, o.ref, 1000, b));
-      zone = real(b); squad = crew([o, ...o.sides ?? []], zone && { x: zone.x / side(), y: zone.y / side(), r: zone.r / side() }).map((q) => Object.assign([q.x * side(), q.y * side()], { no: q.no })); if (squad.length) men = squad.length; else note = ['팀원 표시를 못 찾음', '팀원이 보이게 지도를 확대해 캡처'];
+      map = a.map; note = circle = zone = null; const real = (c) => c && { x: c.x * side(), y: c.y * side(), r: c.r * side() }, w = real(o.white);
+      zone = real(o.blue); squad = o.crew.map((q) => Object.assign([q.x * side(), q.y * side()], { no: q.no })); if (squad.length) men = squad.length; else note = ['팀원 표시를 못 찾음', '팀원이 보이게 지도를 확대해 캡처'];
       // 페이즈: 흰 원이 보이면 크기가 가장 가까운 것, 안 보이면 블루존이 줄어 갈 다음 크기. 반지름은 게임 판마다 조금 달라 잰 값을 그대로 쓴다
       const near = (r) => RADII.reduce((k, v, i) => (Math.abs(Math.log(v / r)) < Math.abs(Math.log(RADII[k] / r)) ? i : k), 0), i = w ? near(w.r) : zone ? RADII.findIndex((v) => v < zone.r * .95) : -1;
       if (w && i < 7) circle = w; if (!w && !zone) note = ['원을 못 찾음', '흰 원이 보이게 캡처하거나 페이즈 선택']; else if (i < 0 || i === 7) { note = ['마지막 원', '다음 원 없음']; n = 7; people(CROWD[6]); } else { n = i + 1; people(CROWD[i]); }
@@ -489,11 +480,11 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
   }
   function landing(at) {
     let map = names()[0] ?? '에란겔', line = null, goal = null, hold = null, turn = 0, pick = null, ways = null, pins = [], icons = [], tier = box('myTier', null)?.tier; const ground = {};
-    const world = svg('g', {}), layer = svg('svg', { role: 'img' }, world), img = h('.pic'), field = h('.field.dropmap', {}, img, layer), out = h('.answer', { 'aria-live': 'polite' }), maps = h('.maps', { role: 'group', 'aria-label': '맵' });
+    const world = svg('g', {}), layer = svg('svg', { role: 'img' }, world), field = h('.field.dropmap', {}, layer), out = h('.answer', { 'aria-live': 'polite' }), maps = h('.maps', { role: 'group', 'aria-label': '맵' });
     const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) take(file.files[0]); file.value = ''; } });
     const flip = h('button.btn', { onclick: () => { line.reverse(); draw(); } }, '방향 바꾸기'), wipe = h('button.btn', { onclick: () => { turn++; line = goal = null; cam.go({ x: .5, y: .5, z: 1 }); draw(); } }, '초기화');
     // 선 굵기와 표시 크기는 확대해도 그대로라 배율(k)로 되돌린다
-    let k = 1; const cam = camera(field, () => { const { w, h: hh } = cam.size(), { x, y, z } = cam.v, s = cam.side() / 1000, by = `translate(${w / 2 - x * s * 1000}px, ${hh / 2 - y * s * 1000}px) scale(${s})`; img.style.transform = world.style.transform = by; k = .76 * Math.min(1.5, 1 + (z - 1) * .2) / (s || 1); layer.style.setProperty('--k', k); });
+    let k = 1; const cam = camera(field, () => { const { w, h: hh } = cam.size(), { x, y, z } = cam.v, s = cam.side() / 1000, by = `translate(${w / 2 - x * s * 1000}px, ${hh / 2 - y * s * 1000}px) scale(${s})`; world.style.transform = by; k = .76 * Math.min(1.5, 1 + (z - 1) * .2) / (s || 1); layer.style.setProperty('--k', k); });
     const say = (big, little) => { plan.replaceChildren(); out.replaceChildren(h('b', {}, big), h('small', {}, little ?? '')); };
     const GO = '가고 싶은 곳 클릭', list2 = (...l) => h('ol.how', {}, l.map((x) => h('li', {}, x))), guide = () => { plan.replaceChildren(); out.replaceChildren(list2('인게임 Printscreen 후 붙여넣기', GO), h('small', {}, '또는'), list2('드래그로 비행기 경로 정하기', GO)); };
     const plan = h('.jump-plan', { 'aria-live': 'polite' }), sec = (t) => `${Math.round(t)}초`, meters = (d) => `${(Math.round(d / 10) * 10).toLocaleString()}m`;
@@ -532,7 +523,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     }
     const c = ([x, y]) => [x * 1000, y * 1000].map((v) => v.toFixed(1)), pin = (p, cls, ...kids) => svg('g', { class: cls, transform: `translate(${c(p)})` }, svg('g', { class: 'fix' }, ...kids)), dot = (p, r, cls) => pin(p, null, svg('circle', { r, class: cls }));
     function draw() {
-      const { side, pic } = places[map]; img.style.backgroundImage = `url(maps/${pic}.webp)`; layer.setAttribute('aria-label', `${map} 낙하지점`);
+      const { side, pic } = places[map]; cam.show(pic); layer.setAttribute('aria-label', `${map} 낙하지점`);
       maps.replaceChildren(h('a', { href: '#tools', 'aria-label': '편의기능' }, '←'), ...names().map((m) => h('button', { 'aria-pressed': m === map, onclick: () => { if (m === map) return; turn++; map = m; line = goal = null; cam.set({ x: .5, y: .5, z: 1 }); draw(); } }, m)));
       pins = ['quiet', 'busy', 'fix'].flatMap((k) => spotsOf(map).filter((s) => s[0] === k)); // 고정젠이 맨 위
       const picked = goal && pins.find((s) => s[1] === goal[0] && s[2] === goal[1]);
@@ -561,7 +552,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
       world.replaceChildren(...parts);
     }
     async function take(f) {
-      const my = ++turn; say('읽는 중'); await wait(30); let r; try { r = await readShot(f); } catch (e) { console.error(e); }
+      const my = ++turn; say('읽는 중'); let r; try { r = await readShot(f); } catch (e) { console.error(e); }
       if (my !== turn) return; if (!r) return say('지도를 못 찾음', '지도를 연 화면을 캡처');
       if (r.map !== map) { goal = null; cam.set({ x: .5, y: .5, z: 1 }); } map = r.map; line = r.line ?? null; draw(); if (!line) say('경로를 못 찾음', '드래그로 비행기 경로 정하기');
     }
@@ -656,7 +647,11 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
 
   // 지도를 보는 자리: 휠 확대와 끌어서 옮기기. v는 화면 가운데에 놓인 자리(지도 0~1)와 배율. 맵 지도와 낙하지점이 같이 쓴다
   function camera(field, paint) {
-    let v = { x: 0.5, y: 0.5, z: 1 }, goal = null, raf = 0;
+    let v = { x: 0.5, y: 0.5, z: 1 }, goal = null, raf = 0, pic = null, shown = '';
+    // CSS 배경으로 두면 열 때와 확대할 때마다 큰 그림을 다시 푸느라 멈춰 캔버스에 그린다
+    const cv = h('canvas.pic', { 'aria-hidden': 'true' }), g = cv.getContext('2d', { alpha: false }); field.prepend(cv);
+    const show = (name) => { if (name === shown) return; shown = name; pic?.end(); pic = chart(name, () => later()); };
+    const back = () => { const { w, h: hh } = size(), k = cv.width / w, s = side(); g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = '#0c1219'; g.fillRect(0, 0, w, hh); pic?.draw(g, w / 2 - v.x * s, hh / 2 - v.y * s, s, w, hh, k); };
     // 화면 배율(zoom)이 걸려 있어 눌린 자리는 안쪽 단위로 바꾼다
     const size = () => ({ w: field.clientWidth, h: field.clientHeight, one: Math.min(field.clientWidth, field.clientHeight) }), side = () => size().one * v.z;
     const at = (e) => { const r = field.getBoundingClientRect(), k = field.clientWidth / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k]; };
@@ -666,14 +661,14 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     function tick() {
       raf = 0;
       if (goal) { const f = calm.matches ? 1 : 0.24; v = { x: v.x + (goal.x - v.x) * f, y: v.y + (goal.y - v.y) * f, z: v.z + (goal.z - v.z) * f }; if (Math.abs(goal.z - v.z) < 0.002 && Math.hypot(goal.x - v.x, goal.y - v.y) * v.z < 0.0005) { v = goal; goal = null; } else later(); }
-      paint();
+      back(); paint();
     }
     const go = (o) => { goal = hold(o); later(); }, set = (o) => { goal = null; v = hold(o); later(); };
     // 가리킨 자리가 그대로 있게 확대한다
     const zoom = (pt, by) => { const g = goal ?? v, { w, h: hh, one } = size(), z = Math.max(1, Math.min(9, g.z * by)), dx = (pt[0] - w / 2) / one, dy = (pt[1] - hh / 2) / one; go({ z, x: g.x + dx / g.z - dx / z, y: g.y + dy / g.z - dy / z }); };
     field.onwheel = (e) => { e.preventDefault(); zoom(at(e), Math.exp(-Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 20 : 1))) * (e.ctrlKey ? 0.02 : 0.006))); };
-    const watch = new ResizeObserver(() => { if (!field.clientWidth) return; goal = null; v = hold(v); paint(); });
-    return { get v() { return v; }, size, side, at, toMap, later, go, set, zoom, halt: () => { goal = null; }, watch: () => watch.observe(field), end: () => { cancelAnimationFrame(raf); watch.disconnect(); } };
+    const watch = new ResizeObserver(() => { if (!field.clientWidth) return; const r = field.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); goal = null; v = hold(v); back(); paint(); });
+    return { get v() { return v; }, show, size, side, at, toMap, later, go, set, zoom, halt: () => { goal = null; }, watch: () => watch.observe(field), end: () => { cancelAnimationFrame(raf); watch.disconnect(); setTimeout(() => { pic?.end(); cv.width = cv.height = 0; }, 1000); } }; // 화면 전환 그림을 뜬 뒤에 비운다
   }
 
   // ── 지도 ── 끝낼 때 부를 함수를 준다
@@ -682,19 +677,20 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     const { pic, side: SIDE } = places[map], spots = spotsOf(map), all = [...new Set(spots.flatMap(keysOf))];
     let off; try { off = new Set(JSON.parse(localStorage.mapOff)); } catch { off = new Set(['luck', 'luck:glider', 'boat', 'busy', 'quiet']); }
     let picked = null, ruler = null, hot = null;
-    const img = h('.pic', { style: `background-image:url(maps/${pic}.webp)` }), layer = svg('svg', { 'aria-label': `${map} 지도`, role: 'group' }), tip = h('.spot-tip', { hidden: true, role: 'status' }), field = h('.field', {}, img, layer, tip);
+    const layer = svg('svg', { 'aria-label': `${map} 지도`, role: 'group' }), tip = h('.spot-tip', { hidden: true, role: 'status' }), field = h('.field', {}, layer, tip);
     const line = svg('g', { class: 'rule' }), pins = [...spots].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0])).map((s) => {
       const el = svg('g', { class: 'pin', tabindex: 0, role: 'button', 'aria-label': (s[5] ?? [undefined]).map((c) => nameOf(s[0], c)).join(', ') }, svg('g', {}, ...mark(s[0], s[5], s[0] === 'busy' || s[0] === 'quiet' ? s[3] : s[4] ? s[3] / s[4] : 1))), p = { s, el, keys: keysOf(s) };
       el.onpointerenter = () => { if (!drag) tell(p); }; el.onpointerleave = () => tell(picked); el.onfocus = () => { if (el.matches(':focus-visible')) tell(p); }; el.onblur = () => tell(picked);
       el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(p); } };
       return p;
     });
-    layer.append(...pins.map((p) => p.el), line);
-    const cam = camera(field, paint), { size, side, at, toMap, later } = cam;
+    const group = svg('g', {}, ...pins.map((p) => p.el)); layer.append(group, line);
+    const cam = camera(field, paint), { size, side, at, toMap, later } = cam; cam.show(pic);
     function paint() {
       const { v } = cam, { w, h: hh } = size(), s = side(), X = (x) => w / 2 + (x - v.x) * s, Y = (y) => hh / 2 + (y - v.y) * s, k = Math.min(1.15, 0.62 + (v.z - 1) * 0.3);
-      img.style.transform = `translate(${X(0)}px, ${Y(0)}px) scale(${s / 1000})`;
-      for (const p of pins) p.el.setAttribute('transform', `translate(${X(p.s[1]).toFixed(1)} ${Y(p.s[2]).toFixed(1)}) scale(${k.toFixed(3)})`);
+      // 핀은 한 묶음이라 끌 때는 묶음만 옮긴다. 확대할 때는 보이는 핀만 자리를 고친다
+      group.setAttribute('transform', `translate(${X(0).toFixed(1)} ${Y(0).toFixed(1)})`); const scale = `${s} ${k}`;
+      for (const p of pins) { if (p.at === scale || p.off) continue; const x = X(p.s[1]), y = Y(p.s[2]); if (x < -60 || y < -40 || x > w + 60 || y > hh + 40) { if (p.at !== 'far') { p.at = 'far'; p.el.setAttribute('transform', 'translate(-9999)'); } continue; } p.at = scale; p.el.setAttribute('transform', `translate(${(p.s[1] * s).toFixed(1)} ${(p.s[2] * s).toFixed(1)}) scale(${k.toFixed(3)})`); }
       if (hot) { const x = X(hot.s[1]), y = Y(hot.s[2]); tip.style.transform = `translate(${Math.max(8, Math.min(w - tip.offsetWidth - 8, x - tip.offsetWidth / 2))}px, ${y - tip.offsetHeight - 18 * k < 70 ? y + 18 * k : y - tip.offsetHeight - 18 * k}px)`; }
       line.replaceChildren();
       if (ruler?.length) {
@@ -731,7 +727,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     const count = (key) => spots.filter((s) => (key.includes(':') ? keysOf(s).includes(key) : s[0] === key)).length, under = (k) => all.filter((x) => x === k || x.startsWith(`${k}:`)), rows = [];
     const row = (cls, keys, art, text, n) => { const el = h(`button${cls}`, { onclick: () => { const on = keys.every((k) => off.has(k)); for (const k of keys) if (on) off.delete(k); else off.add(k); localStorage.mapOff = JSON.stringify([...off]); draw(); }, onpointerenter: () => dimAll(keys), onpointerleave: () => dimAll(null) }, art, text, h('b', {}, n)); rows.push([el, keys]); return el; };
     const dimAll = (keys) => { const show = keys?.some((k) => !off.has(k)); for (const p of pins) p.el.classList.toggle('dim', !!show && !p.keys.some((k) => keys.includes(k))); };
-    const draw = () => { for (const [el, keys] of rows) el.setAttribute('aria-pressed', keys.some((k) => !off.has(k))); for (const p of pins) { const hide = p.keys.every((k) => off.has(k)); p.el.classList.toggle('off', hide); p.el.setAttribute('tabindex', hide ? -1 : 0); } dimAll(null); if (picked?.el.classList.contains('off')) picked = null; tell(picked); };
+    const draw = () => { for (const [el, keys] of rows) el.setAttribute('aria-pressed', keys.some((k) => !off.has(k))); for (const p of pins) { const hide = p.keys.every((k) => off.has(k)); p.off = hide; p.el.classList.toggle('off', hide); p.el.setAttribute('tabindex', hide ? -1 : 0); } dimAll(null); if (picked?.el.classList.contains('off')) picked = null; tell(picked); later(); }; // 끈 핀은 자리를 안 고쳐 두어 켜면 다시 맞춘다
     const measure = h('button.sub-off', { 'aria-pressed': false, onclick: () => setRuler(!ruler) }, svg('svg', { viewBox: '-11 -11 22 22', 'aria-hidden': 'true' }, path('M-7 7L7-7M-7 7m-3-3l6 6M7-7m-3-3l6 6', 'none', { stroke: 'currentColor', 'stroke-width': 2 })), '거리 재기');
     const setRuler = (on) => { ruler = on ? [] : null; measure.setAttribute('aria-pressed', on); field.classList.toggle('aim', on); later(); };
     const lay = h('.lay', { role: 'group', 'aria-label': '표시' }, Object.keys(KINDS).filter((k) => count(k)).map((k) => { const cars = under(k).filter((x) => x.includes(':')); return [row('', under(k), badge(k), KINDS[k], count(k)), cars.length > 0 && cars.map((x) => row('.sub', [x], badge(k, x.split(':')[1]), CARS[x.split(':')[1]][0], count(x)))]; }), h('hr'), measure, gunOf(map) && h('button.sub-off', { onclick: () => { location.hash = `mortar/${gunOf(map)}`; } }, art(APPS.mortar[2]), '박격포'));

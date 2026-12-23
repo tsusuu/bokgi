@@ -19,6 +19,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const shown = new Map(), waiting = []; // 창마다 보여 줄 판, 켜지기 전에 열라고 받은 파일과 주소
 const HIDE = process.platform === 'darwin' && !!process.env.CI; // 맥에서 하는 시험(CI=1)은 창을 숨겨 쓰는 사람의 화면을 가로채지 않는다. 윈도우는 숨긴 창을 찍지 못해 시험이 멈춘다
 if (HIDE) app.setActivationPolicy('accessory');
+// 창 틀: 윈도우는 제목 줄 없이 창 버튼을 preload.cjs가 그리고, 맥은 신호등만 남긴다. 다른 쪽 모양은 BOKGI_FRAME=win으로 본다
+const FRAME = (!app.isPackaged && process.env.BOKGI_FRAME) || ({ win32: 'win', darwin: 'mac' }[process.platform] ?? 'other'), frameOf = (w) => ({ max: w.isMaximized(), full: w.isFullScreen() });
 let started = false; // 화면을 내줄 준비가 끝났는지. app.isReady()는 화면을 받는 동안에도 참이라 그때 창을 열면 빈 창이 된다
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
@@ -103,9 +105,10 @@ function openLink(url) {
 }
 const openAny = (x) => (!started ? waiting.push(x) : x.startsWith('bokgi:') ? openLink(x) : openFile(x));
 function show(saved, spot) {
-  const w = new BrowserWindow({ show: !HIDE, width: 1440, height: 900, minWidth: 800, minHeight: 560, backgroundColor: '#10161f', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, autoplayPolicy: 'no-user-gesture-required' } }), id = w.webContents.id;
+  const w = new BrowserWindow({ show: !HIDE, width: 1440, height: 900, minWidth: 800, minHeight: 560, backgroundColor: '#10161f', ...(FRAME === 'other' ? {} : { titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 14 } }), autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, autoplayPolicy: 'no-user-gesture-required', additionalArguments: [`--frame=${FRAME}`] } }), id = w.webContents.id;
   if (saved) shown.set(id, saved);
   w.on('closed', () => shown.delete(id));
+  for (const e of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) w.on(e, () => w.webContents.send('frame', frameOf(w)));
   // 바깥 링크는 브라우저로, 앱 창은 앱 화면에만
   w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   w.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(HOME)) e.preventDefault(); });
@@ -124,6 +127,7 @@ else {
   app.on('open-url', (e, url) => { e.preventDefault(); openAny(url); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   const win = (e) => BrowserWindow.fromWebContents(e.sender);
+  ipcMain.handle('frame', (e, what) => { const w = win(e); if (what === 'min') w.minimize(); else if (what === 'max') { if (w.isMaximized()) w.unmaximize(); else w.maximize(); } else if (what === 'close') w.close(); return w.isDestroyed() ? null : frameOf(w); });
   ipcMain.handle('saved', (e) => shown.get(e.sender.id) ?? null);
   ipcMain.handle('open', (e) => choose(win(e)));
   ipcMain.handle('home', (e) => { shown.delete(e.sender.id); win(e).reload(); });

@@ -26,7 +26,7 @@ export const last = (name) => box('last', {})[name], opened = () => box('opened'
 export function remember(name, rows) { const l = rows.filter((g) => g.info?.rank); if (l.length) localStorage.last = JSON.stringify({ ...Object.fromEntries([...names(), ...stars()].filter((n) => last(n)).map((n) => [n, last(n)])), [name]: { at: l[0].at, ranks: l.slice(0, 6).map((g) => g.info.rank) } }); }
 export function opening(id, i) { localStorage.opened = JSON.stringify([{ id, who: who(), map: i.map, rank: i.rank, kills: i.kills }, ...opened().filter((g) => g.id !== id)].slice(0, 4)); localStorage.fresh = JSON.stringify(fresh().filter((g) => g.id !== id)); }
 // 마우스 사이드 버튼. 뒤로는 그 화면의 상위 화면(tools: 편의기능에서 열었으면 그 화면, list: 매치가 속한 목록), 앞으로는 그 화면에서 마지막에 연 하위 화면으로 한 단계
-export const above = (hash, tools, list) => (/^#(s|deaths)\//.test(hash) ? hash.replace(/^#\w+/, '#p') : /^#(p\/|p$|vs$|tools$|saved$|$)/.test(hash) ? '#' : hash.startsWith('#tools/') ? '#tools' : hash.startsWith('#mortar') ? tools || '#tools/mortar' : hash === '#rp' ? tools || list : list);
+export const above = (hash, tools, list) => (/^#(s|deaths)\//.test(hash) ? hash.replace(/^#\w+/, '#p') : /^#(p\/|p$|vs$|tools$|saved$|meta(\/|$)|$)/.test(hash) ? '#' : hash.startsWith('#tools/') ? '#tools' : hash.startsWith('#mortar') ? tools || '#tools/mortar' : hash === '#rp' ? tools || list : list);
 const steps = () => { try { return JSON.parse(sessionStorage.steps); } catch { return {}; } }; // 상위 화면 → 거기서 마지막에 연 하위 화면
 export const below = (hash) => steps()[hash];
 export const entered = (hash, up) => { if (!/^#?(p|link-.*)?$/.test(hash)) sessionStorage.steps = JSON.stringify({ ...steps(), [up]: hash }); };
@@ -133,6 +133,14 @@ export async function ask(act, more, key = linked()?.key) {
   if (r.none && key === linked()?.key) keep(null); // 서버에서 풀린 연결
   return r;
 }
+export const clan = (id) => post('/app/level', { clan: id }); // 클랜 화면
+// 이름이나 태그가 q로 시작하는 클랜. 못 물었으면 빈 목록이고 기억하지 않는다
+const hits = new Map();
+export async function findClans(q) {
+  const k = q.toLowerCase(); if (q.length < 2) return [];
+  if (!hits.has(k)) { const { clans } = await post('/app/level', { find: q }); if (!clans) return []; hits.set(k, clans); }
+  return hits.get(k);
+}
 export const clans = (body) => post('/app/clans', JSON.parse(body));
 
 const raw = new Map();
@@ -168,11 +176,11 @@ let book, polled = 0;
 const foeBook = () => (book ??= load('foes').then((b) => b ?? { seen: {}, list: {} }));
 // 지켜볼 닉네임: 내 닉네임과 즐겨찾기. 없으면 마지막에 찾은 사람
 export const watched = () => { const l = [...new Set([mine(), ...stars()].filter(Boolean))]; return l.length ? l : names().slice(0, 1); };
-export async function note(out, by) {
+export async function note(out, by, m) { // m: 이미 읽은 판(Match). 없으면 새로 읽는다
   const b = await foeBook(), k = `${out.id}:${by.id}`, team = out.players.find((p) => p.a === by.id)?.t;
   if (b.seen[k] || team === undefined) return;
   b.seen[k] = out.at;
-  for (const { i } of killers(new Match(out), team)) {
+  for (const { i } of killers(m ?? new Match(out), team)) {
     const { a, n } = out.players[i], old = b.list[a], who = [...new Set([...(old?.who ?? []), by.name])];
     if (a.startsWith('account.')) b.list[a] = old?.at > out.at ? { ...old, who } : { ...old, name: n, id: out.id, map: out.map, at: out.at, by, who };
   }

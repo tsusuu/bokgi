@@ -1,6 +1,7 @@
 // 자기장 생존·승리 확률. 다음 원이 나올 수 있는 자리를 모두 늘어놓고, 실제 판에서 잰 생존율로 평균을 낸다. 화면(DOM)은 쓰지 않는다
 // 근거: 8km 맵(에란겔·미라마·태이고·론도) 스쿼드 경쟁전·일반전 248판의 팀 자리 14,968개 (2026-12-22, 다시 맞추는 법은 scripts/odds/README.md)
 import MODEL from './win.js';
+import { field } from './fast.js';
 export const GAMES = 248, CELLS = 400;
 export const RADII = [1921, 1056, 634, 380, 247, 161, 104, 68]; // 페이즈마다 흰 원 반지름(m). 네 맵과 두 모드가 모두 같다
 // 생존(다음 원이 다 줄 때까지 한 명이라도 남음)의 로짓: 페이즈, 남은 인원(1~4명), 다음 원까지 거리(다음 원 반지름의 배수, 1.3까지)의 기울기
@@ -58,8 +59,9 @@ function shade(v, lo, hi, mid) {
 }
 // 범례 막대의 CSS 색: 왼쪽 끝이 lo, 가운데가 mid, 오른쪽 끝이 hi. 지도에 칠한 색 그대로이고, 작은 막대라 두 배로 진하다
 export const bar = (lo, hi, mid) => `linear-gradient(90deg, ${Array.from({ length: 17 }, (_, i) => { const k = i / 8 - 1, [r, g, b, a] = shade(mid + (k < 0 ? mid - lo : hi - mid) * k, lo, hi, mid); return `rgb(${r.toFixed()} ${g.toFixed()} ${b.toFixed()} / ${Math.min(1, a / 127).toFixed(2)})`; }).join(', ')})`;
+const sheet = (w) => { const c = globalThis.document ? document.createElement('canvas') : new OffscreenCanvas(w, w); c.width = c.height = w; return c; }; // Worker(heat.js)에는 document가 없다
 export function tint({ s, w }, lo, hi, mid) {
-  const c = document.createElement('canvas'), g = (c.width = c.height = w, c.getContext('2d')), d = g.createImageData(w, w);
+  const c = sheet(w), g = c.getContext('2d'), d = g.createImageData(w, w);
   s.forEach((v, k) => { if (!Number.isNaN(v)) d.data.set(shade(v, lo, hi, mid), k * 4); });
   g.putImageData(d, 0, 0); return c;
 }
@@ -75,8 +77,9 @@ function compile(model) {
   const nets = model.nets.map(({ mean: m, std, layers }) => ({ m, std, layers: layers.map(({ w, b }) => ({ w: Float64Array.from(w.flat()), b: Float64Array.from(b), out: new Float64Array(b.length) })) }));
   if (nets.some((n) => n.layers[0].w.length !== inputs.length * n.layers[0].b.length)) throw new Error('승리 확률 가중치의 크기가 다름'); return { inputs, nets, x: new Float64Array(inputs.length) };
 }
+const compiled = (model) => { if (!ready.has(model)) ready.set(model, compile(model)); return ready.get(model); };
 export function score(model, v, n) {
-  if (!ready.has(model)) ready.set(model, compile(model)); const { inputs, nets, x } = ready.get(model); let sum = 0;
+  const { inputs, nets, x } = compiled(model); let sum = 0;
   for (let i = 0; i < x.length; i++) { const { k, lo, hi } = inputs[i]; x[i] = n < lo || n > hi ? 0 : v[k]; }
   for (const { m, std, layers } of nets) {
     let a = x; layers.forEach(({ w, b, out }, l) => { const c = b.length; out.set(b); for (let i = 0; i < a.length; i++) { const u = l ? Math.max(0, a[i]) : m ? (a[i] - m[i]) / std[i] : a[i]; if (u) for (let j = 0; j < c; j++) out[j] += u * w[i * c + j]; } a = out; }); sum += a[0];
@@ -175,15 +178,14 @@ export function better(o, team, land, high, kit) {
 }
 // 우리가 차지한 땅의 그림: 블루존 안에서 우리가 가장 가까운 칸을 칠한다. { x, y, side, img }
 export function turf(o, team, rgb) {
-  const w = 96, c = document.createElement('canvas'), g = (c.width = c.height = w, c.getContext('2d')), side = o.b.r * 2, all = o.teams.flatMap((x) => x.l.map((p) => ({ x: p.x, y: p.y, us: x.id === team }))), x0 = o.b.x - o.b.r, y0 = o.b.y - o.b.r; g.fillStyle = rgb;
+  const w = 96, c = sheet(w), g = c.getContext('2d'), side = o.b.r * 2, all = o.teams.flatMap((x) => x.l.map((p) => ({ x: p.x, y: p.y, us: x.id === team }))), x0 = o.b.x - o.b.r, y0 = o.b.y - o.b.r; g.fillStyle = rgb;
   for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) { const x = x0 + (i + .5) * side / w, y = y0 + (j + .5) * side / w; if (Math.hypot(x - o.b.x, y - o.b.y) > o.b.r) continue; let low = Infinity, us = false; for (const p of all) { const d = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y); if (d < low) { low = d; us = p.us; } } if (us) g.fillRect(i, j, 1, 1); }
   return { x: x0, y: y0, side, img: c };
 }
 export const BETTER = { circle: '흰 원 중심에 가까움', foes: '가까운 적 감소', land: '덜 쓰러지는 지형', hold: '차지한 땅 증가', lone: '팀원 간격 감소' };
 export const good = (land, n, p) => scoreAt(land, n > 3 ? 1 : 0, p) < 0; // 유리한 자리: 실제 판에서 보통보다 덜 쓰러지던 칸
-// 히트맵: 지금 적들이 그대로일 때 이 팀이 그 자리에 있었다면 이길 확률. 맵 전체(size m)와, 흰 원 둘레를 더 잘게 나눈 것. 적의 수는 거리에 따라 서서히 세어 색에 금이 생기지 않게 한다
-// at(x, y): 그 자리 하나의 확률. 물과 맵 밖은 NaN. best: 블루존 안에서 가장 높은 자리(둘레 절반이 물인 작은 섬과 물가 끝은 뺀다)
-export function winMap(o, team, size, land, fine = 102) { // fine: 한 변의 칸 수. 재생 중에는 성기게 해 느린 PC의 부담을 줄인다
+// 지금 적들이 그대로일 때 이 팀이 그 자리에 있었다면 이길 확률. at(x, y): 그 자리 하나의 확률. 물과 맵 밖은 NaN. 나머지는 winMap이 쓴다
+export function winAt(o, team, land) {
   const me = o.teams.find((x) => x.id === team); if (!me) return null; const rest = o.all - me.e, foes = o.teams.flatMap((x) => (x === me ? [] : x.l)), form = me.l.map((p) => [p.x - me.x, p.y - me.y]), dots = MODEL.replay.inputs.some((s) => s === 'hold' || (s.startsWith('hold@') && o.n >= parseInt(s.slice(5), 10))) ? DOTS.map(([a, b]) => { const x = o.b.x + a * o.b.r, y = o.b.y + b * o.b.r; return [x, y, foes.reduce((v, p) => Math.min(v, (p.x - x) ** 2 + (p.y - y) ** 2), Infinity)]; }) : [], far = o.b.r + Math.sqrt(dots.reduce((v, d) => Math.max(v, d[2]), 0)) + form.reduce((v, p) => Math.max(v, Math.hypot(...p)), 0), flat = Float64Array.from(dots.flat()), legs = Float64Array.from(form.flat()), solo = me.l.filter((p) => alone(me.l, p)).map((p) => [p.x - me.x, p.y - me.y]), v1 = { ...me.v }, late = o.n > 3 ? 1 : 0, soft = land && ((land.soft ??= [])[late] ??= smooth(land, late, 60));
   const at = (x, y) => {
     let near = 0, any = 0, v = 0; if (soft) { v = x < 0 || y < 0 || x >= soft.w * soft.m || y >= soft.w * soft.m ? NaN : soft.v[Math.floor(y / soft.m) * soft.w + Math.floor(x / soft.m)]; if (Number.isNaN(v)) return NaN; }
@@ -192,7 +194,17 @@ export function winMap(o, team, size, land, fine = 102) { // fine: 한 변의 �
     const open = solo.reduce((s, [p, q]) => s + (foes.some((f) => (f.x - x - p) ** 2 + (f.y - y - q) ** 2 < 40000) ? 1 : 0), 0);
     v1.bare = open / me.l.length; v1.hold = turfed(hold / DOTS.length); v1.off = away(o.c, x, y); v1.near = Math.log1p(near); v1.mid = Math.log1p(Math.max(0, any - near)); v1.land = v; const e = Math.exp(score(MODEL.replay, v1, o.n)); return e / (e + rest);
   };
+  return { at, me, rest, foes, form, dots, far, flat, legs, solo, soft };
+}
+// 히트맵: winAt을 맵 전체(size m)와, 흰 원 둘레를 더 잘게 나눈 것. 적의 수는 거리에 따라 서서히 세어 색에 금이 생기지 않게 한다
+// best: 블루존 안에서 가장 높은 자리(둘레 절반이 물인 작은 섬과 물가 끝은 뺀다)
+export function winMap(o, team, size, land, fine = 102) { // fine: 한 변의 칸 수. 재생 중에는 성기게 해 느린 PC의 부담을 줄인다
+  const base = winAt(o, team, land); if (!base) return null; const { at, me, rest, foes, form, dots, far, flat, legs, solo, soft } = base;
+  // 칸을 모두 채우는 일은 WebAssembly(web/rust/src/win.rs)가 하고, 못 쓰면 at으로 한 칸씩 한다. 가중치는 그때그때 넘겨 win.js만 바꾸면 된다
+  const MOVES = ['', 'near', 'mid', 'bare', 'land', 'off', 'hold'], { inputs, nets: all } = compiled(MODEL.replay), used = inputs.map(({ lo, hi }) => o.n >= lo && o.n <= hi), kind = inputs.map(({ k }, i) => (used[i] ? Math.max(0, MOVES.indexOf(k)) : 0)), plain = inputs.map(({ k }, i) => (used[i] ? me.v[k] : 0));
+  const nets = [all.length, ...all.flatMap(({ m, std, layers }) => [m ? 1 : 0, ...(m ? [...m, ...std] : []), layers.length, ...layers.flatMap(({ w, b }) => [b.length, ...w, ...b])])];
   const grid = (x0, y0, side, w) => {
+    const fast = field([x0, y0, side, o.b.x, o.b.y, far, o.c.x, o.c.y, o.c.r, rest, me.l.length, soft?.w ?? 0, soft?.m ?? 0, ...foes.flatMap((p) => [p.x, p.y]), ...flat, ...legs, ...solo.flat(), ...plain, ...kind, ...nets], [foes.length, dots.length, form.length, solo.length, kind.length, nets.length], soft?.v, w); if (fast) return { s: fast, w, x: x0, y: y0, side };
     const s = new Float32Array(w * w), step = side / w; for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) s[j * w + i] = at(x0 + (i + .5) * step, y0 + (j + .5) * step);
     return { s, w, x: x0, y: y0, side };
   };
