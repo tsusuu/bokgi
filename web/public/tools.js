@@ -30,7 +30,7 @@ const keysOf = (s) => (s[5] ? s[5].map((c) => `${s[0]}:${c}`) : [s[0]]);
 const left = (ms) => (ms >= DAY ? `${Math.floor(ms / DAY)}일${ms < 3 * DAY ? ` ${Math.floor(ms % DAY / HOUR)}시간` : ''}` : ms >= HOUR ? `${Math.floor(ms / HOUR)}시간` : `${Math.max(1, Math.ceil(ms / 60_000))}분`);
 const box = (k, v) => { try { return JSON.parse(localStorage[k]) ?? v; } catch { return v; } };
 
-export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, title, nav, join, again, seg, find, trouble, foes, places }) {
+export function toolbox({ h, svg, blank, calm, swap, flip, pour, rise, enter, hub, app, title, nav, join, again, seg, find, trouble, foes, places }) {
   const INK = '#111820', path = (d, fill, more = {}) => svg('path', { d, fill, ...more });
   const ride = (car, bg) => { const [, , body, glass, at, r] = CARS[car]; return [path(body, INK), path(glass, bg), ...at.map((x) => svg('circle', { cx: x, cy: 10, r, fill: INK, stroke: bg, 'stroke-width': 1 }))]; };
   // 핀 하나. 두 차가 번갈아 나오는 자리는 나란히 붙인다
@@ -66,6 +66,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     goal: ['목표 티어', '#f7b52c', 'M5 2h2v20H5zM8 3h12l-3 5 3 5H8z', goals],
     table: ['점수 기준표', '#7fb4ff', 'M3 13h4v8H3zM10 8h4v13h-4zM17 3h4v18h-4z', { to: () => 'rp' }],
     top: ['랭킹', '#ffb86b', 'M3 7l5 4 4-7 4 7 5-4-2 11H5zM5 19h14v2H5z', (at) => { ladder(at); }],
+    clans: ['클랜 랭킹', '#9fb8ff', 'M12 2l8 3v6c0 5.200-3.300 9-8 11-4.700-2-8-5.800-8-11V5zM12 7l-1.500 3.200-3.500.4 2.600 2.400-.7 3.500 3.100-1.800 3.100 1.800-.7-3.500 2.600-2.400-3.500-.4z', (at) => { clanLadder(at); }],
     meta: ['전체 통계', '#8fe3b4', 'M3 3h2.500v15.500H21V21H3zM8 11h3v6H8zM12.500 7h3v10h-3zM17 13h3v4h-3z', { to: () => 'meta' }],
     vs: ['즐겨찾기 비교', '#ffc4a3', 'M7.500 3a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM16.500 3a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM2 20c0-4.500 2.200-8 5.500-8 1.300 0 2.400.5 3.300 1.400V20zM13.200 13.400c.9-.9 2-1.400 3.300-1.400 3.300 0 5.500 3.500 5.500 8h-8.800z', { to: () => 'vs' }],
     mortar: ['박격포', '#a5d86b', 'M3 19h18v2H3zM14.500 3l4 2.300-6.600 11.200H15V18H5v-1.500h2.900zM5.500 3.500l1 2 2 1-2 1-1 2-1-2-2-1 2-1z', (at) => at.append(guns())],
@@ -75,13 +76,19 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     team: ['팀 나누기', '#ff9fd0', 'M8 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM2.500 19c0-4 2.500-7 5.500-7s5.500 3 5.500 7zM17 5a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM15 19h6.500c0-3.500-2-6-4.500-6-1 0-1.900.4-2.700 1.100.5 1.400.7 3 .7 4.900z', teams],
     cup: ['대회 점수', '#ffd86b', 'M7 3h10v2h4c0 4-1.500 6.500-4.600 7-.8 1.600-2 2.600-3.400 2.900V18h4v3H7v-3h4v-3.100c-1.400-.3-2.600-1.300-3.400-2.900C4.500 11.500 3 9 3 5h4zM5.300 7c.3 1.500.9 2.400 1.800 2.800L7 7zM18.700 7H17l-.1 2.800c.9-.4 1.500-1.300 1.800-2.800z', cups],
     coin: ['G-COIN 계산', '#f2c14e', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 4.500a7.500 7.500 0 1 1 0 15 7.500 7.500 0 0 1 0-15zM12 7.500l4.500 4.500-4.500 4.500L7.500 12z', (at) => at.append(coins())],
+    bp: ['목표 BP', '#9be0a8', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 4.500a7.500 7.500 0 1 1 0 15 7.500 7.500 0 0 1 0-15zM11 7h2l4 4.500-1.500 1.400L13 10.200V17h-2v-6.800l-2.500 2.700L7 11.500z', (at) => later(at, () => import('./bp.js'), (g) => g.screen(at, { h, svg, seg, find, trouble }))],
     next: ['자기장 예측', '#8fd8ff', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 6.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM16 6.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM12 10.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM8 14.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM16 14.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400z', (at) => {
-      let end = null, gone = false; at.classList.add('landing'); // 열 때만 불러온다
-      import('./guess.js').then((g) => { if (!gone) end = g.screen(at, { h, svg, seg, camera, places, readShot, pasting }); }).catch((e) => { console.error(e); at.append(h('.controls', {}, h('.answer', { role: 'alert' }, h('small', {}, '불러오지 못함. 앱을 다시 켜 주세요')), h('a.btn', { href: '#tools' }, '편의기능'))); });
-      return () => { gone = true; end?.(); };
+      at.classList.add('landing');
+      return later(at, () => import('./guess.js'), (g) => g.screen(at, { h, svg, seg, camera, places, readShot, pasting }));
     }],
     foes: ['제재된 상대', '#ff7a6b', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 4.500a7.500 7.500 0 0 1 4.400 1.400L5.900 16.400A7.500 7.500 0 0 1 12 4.500zM18.100 7.600a7.500 7.500 0 0 1-10.500 10.500z', (at) => at.append(foes())],
   };
+  // 열 때만 불러오는 도구. 끝낼 때 부를 함수를 준다
+  function later(at, load, run) {
+    let end = null, gone = false;
+    load().then((g) => { if (!gone) end = run(g); }).catch((e) => { console.error(e); at.append(h('.controls', {}, h('.answer', { role: 'alert' }, h('small', {}, '불러오지 못함. 앱을 다시 켜 주세요')), h('a.btn', { href: '#tools' }, '편의기능'))); });
+    return () => { gone = true; end?.(); };
+  }
   const LAB = ['next', 'draw']; // 놀이터 · 실험실: 장난 기능. 즐겨찾기하면 위로 가고, 풀면 이 칸으로 돌아온다
   const art = (d) => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, path(d, 'currentColor', { 'fill-rule': 'evenodd' }));
   function home() {
@@ -102,9 +109,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     const tile = (id, on) => { const [name, color, d, run] = APPS[id]; return h('.tile', { 'data-id': id, style: `--k:${color}`, draggable: 'true', ondragstart: (e) => { held = e.currentTarget; e.dataTransfer.setData('x-tool', id); e.dataTransfer.effectAllowed = 'move'; setTimeout(() => held?.classList.add('held')); }, ondragend: () => { held = null; fill(); } }, h('button.shot', { onclick: (e) => enter(e.currentTarget, run.to ? run.to() : `tools/${id}`) }, h('.pic'), art(d), h('b', {}, name)), h('button.star', { 'aria-label': `${name} 자주 쓰는 기능`, 'aria-pressed': on, title: on ? '자주 쓰는 기능 해제' : '자주 쓰는 기능', onclick: () => mark(id) })); };
     fill();
     mapRow(maps); const old = info; load().then(() => { if (info !== old) mapRow(maps); });
-    return swap(() => {
-      if (location.hash !== '#tools') return;
-      app.replaceChildren(hub(nav(), h('.home.kit-home', {}, title('tools'), maps, picker, often, rest, lab)));
+    return flip(hub(nav(), h('.home.kit-home', {}, title('tools'), maps, picker, often, rest, lab)), () => location.hash === '#tools', () => {
       scrollTo(0, 0); rise([...maps.querySelectorAll('.shot'), ...often.querySelectorAll('.tile'), ...rest.querySelectorAll('.tile'), ...lab.querySelectorAll('.tile')]);
     });
   }
@@ -112,7 +117,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
   function tool(id) {
     const [name, color, d, run] = APPS[id], body = h(id === 'event' ? '.events' : 'div'), key = (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) location.hash = 'tools'; };
     const end = run(body);
-    swap(() => { if (location.hash !== `#tools/${id}`) return; app.replaceChildren(h('.hub', blank(() => { location.hash = 'tools'; }), nav(), h('.app-win', { style: `--k:${color}` }, h('header', {}, h('a', { href: '#tools', 'aria-label': '편의기능' }, '←'), art(d), h('h1', {}, name)), body))); scrollTo(0, 0); addEventListener('keydown', key); });
+    flip(h('.hub', blank(() => { location.hash = 'tools'; }), nav(), h('.app-win', { style: `--k:${color}` }, h('header', {}, h('a', { href: '#tools', 'aria-label': '편의기능' }, '←'), art(d), h('h1', {}, name)), body)), () => location.hash === `#tools/${id}`, () => { scrollTo(0, 0); addEventListener('keydown', key); });
     return () => { removeEventListener('keydown', key); if (typeof end === 'function') end(); };
   }
   const start = (id) => (Object.hasOwn(APPS, id) ? tool(id) : atlas(id));
@@ -155,13 +160,27 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     const top = await find.board();
     if (!top.rows) return void at.replaceChildren(h('p.dim', {}, top.wait ? `${top.wait}초 후 다시` : trouble('불러오기 실패', 8, top)));
     if (!top.rows.length) return void at.replaceChildren(h('p.dim', {}, '순위 수집 중'));
-    const us = new Set([find.mine(), ...find.stars()]), num = (v) => v.toLocaleString('ko-KR'), per = (a, b, d) => (b ? (a / b).toFixed(d) : '-');
+    const us = new Set([find.mine(), ...find.stars()]), form = new Intl.NumberFormat('ko-KR'), num = (v) => form.format(v), per = (a, b, d) => (b ? (a / b).toFixed(d) : '-');
     const row = ([rank, name, rp, games, wins, dmg, kills]) => h(`button.${us.has(name) ? 'us' : 'they'}`, { 'data-n': name.toLowerCase(), onclick: () => { location.hash = `p/${encodeURIComponent(name)}`; } }, h('i', {}, rank), h('b', {}, name), ...[num(rp), num(games), games ? `${per(wins * 100, games, 1)}%` : '-', num(dmg), per(kills, games, 2)].map((v) => h('span', {}, v)));
     const all = await paced((function* () { const l = []; for (const r of top.rows) { l.push(row(r)); yield; } return l; })()); // 500줄을 한 번에 만들면 화면이 멈춘다
     const list = h('div', {}, all), pinned = h('.pinned', {}, top.rows.filter((r) => us.has(r[1])).map(row)), none = h('p.none', { hidden: true, role: 'status' }, '500위 안에 없음');
     const only = (e) => { const v = e.target.value.trim().toLowerCase(); let n = 0; for (const el of list.children) n += !(el.hidden = !el.dataset.n.includes(v)); pinned.hidden = !!v; none.hidden = n > 0; };
-    at.replaceChildren(h('.ladder', {}, h('.lookup', {}, h('input', { type: 'search', placeholder: '닉네임', 'aria-label': '랭킹에서 닉네임 찾기', spellcheck: 'false', oninput: only }), h('small', {}, `아시아 스쿼드 · ${new Date(top.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })} 기준`)),
-      h('.cols', {}, ['순위', '닉네임', '점수', '판', '승률', '평균 딜량', '판당 킬'].map((t) => h('span', {}, t))), pinned, list, none));
+    await pour(at, [h('.ladder', {}, h('.lookup', {}, h('input', { type: 'search', placeholder: '닉네임', 'aria-label': '랭킹에서 닉네임 찾기', spellcheck: 'false', oninput: only }), h('small', {}, `아시아 스쿼드 · ${new Date(top.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })} 기준`)),
+      h('.cols', {}, ['순위', '닉네임', '점수', '판', '승률', '평균 딜량', '판당 킬'].map((t) => h('span', {}, t))), pinned, list, none)], () => true);
+  }
+  // 클랜 랭킹(web/src/ladder.js). 누르면 클랜 화면
+  async function clanLadder(at) {
+    at.replaceChildren(h('p.dim', {}, '불러오는 중'));
+    const top = await find.clanBoard();
+    if (!top.rows) return void at.replaceChildren(h('p.dim', {}, top.wait ? `${top.wait}초 후 다시` : trouble('불러오기 실패', 8, top)));
+    if (!top.rows.length) return void at.replaceChildren(h('p.dim', {}, '순위 수집 중'));
+    const num = (v) => v.toLocaleString('ko-KR'), moved = (d) => h(`span.move${d > 0 ? '.up' : d < 0 ? '.dn' : ''}`, d ? { role: 'img', 'aria-label': `전날보다 ${Math.abs(d)}계단 ${d > 0 ? '상승' : '하락'}` } : {}, d ? `${d > 0 ? '▲' : '▼'}${Math.abs(d)}` : '');
+    const row = ([id, name, tag, level, , , score, was, , dmg, kd, win], i) => h('button', { 'data-n': `${name} ${tag ?? ''}`.toLowerCase(), onclick: () => { location.hash = `c/${id}`; } }, h('i', {}, i + 1), moved(was ? was - i - 1 : 0), h('b', {}, name, tag && h('small', {}, tag)), ...[num(score), num(dmg), kd.toFixed(2), `${win.toFixed(1)}%`, level ?? '-'].map((v) => h('span', {}, v)));
+    const all = await paced((function* () { const l = []; for (const [i, r] of top.rows.entries()) { l.push(row(r, i)); yield; } return l; })());
+    const list = h('div', {}, all), none = h('p.none', { hidden: true, role: 'status' }, '순위에 없음');
+    const only = (e) => { const v = e.target.value.trim().toLowerCase(); let n = 0; for (const el of list.children) n += !(el.hidden = !el.dataset.n.includes(v)); none.hidden = n > 0; };
+    await pour(at, [h('.ladder.clans', {}, h('.lookup', {}, h('input', { type: 'search', placeholder: '클랜', 'aria-label': '랭킹에서 클랜 찾기', spellcheck: 'false', oninput: only }), h('small', {}, `앱에 등록된 클랜 ${num(top.rows.length)}개 중 순위`)),
+      h('.cols', {}, ['순위', '', '클랜', '점수', '평균 딜량', 'K/D', '승률', '레벨'].map((t) => h('span', {}, t))), list, none)], () => true);
   }
   // 등락 추정(rp.js). 등수·킬·어시스트별 표와 그래프는 점수 기준표(app.js rpPage)에 있다
   let model = null;
@@ -272,12 +291,25 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
   async function roster(at, off) {
     const list = h('.crew.odds-list', { 'aria-live': 'polite' }), go = h('button.go-draw', { type: 'button' }, '뽑기'), out = h('.answer', { 'aria-live': 'polite' }), say = (...x) => out.replaceChildren(...x.filter(Boolean)), sorry = (r) => say(h('small', {}, r.wait ? '1분 뒤에 다시' : r.error && !r.code ? r.error : trouble(r.error ?? '연결 실패, 다시 열기', 9, r)));
     const name = h('input', { 'aria-label': '사람 추가', placeholder: '디스코드 이름으로 추가', maxlength: 32, spellcheck: 'false', oninput: () => roll && members() }), hits = h('.crew.hits', { 'aria-live': 'polite' });
-    let all = [], busy = false, seen = '', later = 0, roll = null, drawn = null; // roll: 펼친 서버 멤버 목록, drawn: 방금 뽑기에 쓰인 확률(명단을 고치면 다음 뽑기의 확률로)
+    let all = [], busy = false, seen = '', later = 0, roll = null, drawn = null, past = [], more = false; // roll: 펼친 서버 멤버 목록, drawn: 방금 뽑기에 쓰인 확률(명단을 고치면 다음 뽑기의 확률로)
     const load = async () => {
       const r = await find.ask('drivers');
       if (r.none) { again(); return false; }
       if (!r.people) { sorry(r); return false; }
-      all = r.people.sort((a, b) => b.on - a.on); return true;
+      all = r.people.sort((a, b) => b.on - a.on);
+      renew(r); return true;
+    };
+    const log = h('.ending.rides', { hidden: true }), time = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const renew = (r) => { if (!r.past) return; if (!past.length) more = r.more; const end = r.past.at(-1)?.at; past = [...r.past, ...past.filter((x) => x.at < end)]; history(); }; // 더 본 것은 남긴다
+    const history = () => {
+      log.hidden = !past.length;
+      log.replaceChildren(h('h2', {}, '기록'), h('ul', {}, past.map((r) => h(`li${r.out ? '.out' : ''}`, {}, h('span', {}, time.format(r.at)), h('b', {}, r.cover ? `${r.pick} → ${r.cover}` : r.pick, (r.again || r.out) && h('small', {}, [r.again && '다시 뽑음', r.out && '기록 제외'].filter(Boolean).join(' · '))), h('span', {}, r.pct === null ? '' : `${r.pct}%`), r.rest.length > 0 && h('small', {}, r.rest.map((m) => h('span', {}, `${m.name} ${m.pct}%`)))))),
+        ...(more ? [h('button', { type: 'button', onclick: older }, '더 보기')] : []));
+    };
+    const older = async (e) => {
+      e.target.disabled = true; const r = await find.ask('past', { before: past.at(-1).at });
+      if (r.none) return again(); if (!r.past) { e.target.disabled = false; return sorry(r); }
+      past.push(...r.past.filter((x) => x.at < past.at(-1).at)); more = r.more; history();
     };
     const picked = () => all.filter((m) => m.on);
     const draw = (won) => {
@@ -330,12 +362,13 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
       if (!last || busy || off.aborted || k === seen) return;
       const fresh = !seen.startsWith(`${last.at}:`); seen = k;
       if (fresh && !await load()) return;
+      if (!fresh) renew(await find.ask('past', { before: last.at + 1 })); // 대리만 바뀜
       if (!busy) { if (fresh) drawn = oddsOf(last); draw(last.pick); show(last, `${nameOf(last.by) ?? '다른 사람'}님이 뽑음`); }
     };
     at.replaceChildren(h('p.dim', {}, '불러오는 중'));
     const ok = await load(); if (off.aborted) return;
     if (!ok) { go.textContent = '다시 불러오기'; go.onclick = () => again(); return at.replaceChildren(h('.under', {}, out, go)); }
-    at.replaceChildren(list, h('.draw', {}, h('form', { onsubmit: search }, name, h('button', {}, '찾기'), open), hits), h('.under', {}, out, go));
+    at.replaceChildren(list, h('.draw', {}, h('form', { onsubmit: search }, name, h('button', {}, '찾기'), open), hits), h('.under', {}, out, go), log);
     draw();
     const eye = setInterval(look, 10_000); off.addEventListener('abort', () => clearInterval(eye)); document.addEventListener('visibilitychange', look, { signal: off }); look();
   }
@@ -536,12 +569,14 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
         sideView(go), h('ol', {}, steps.map(([k, name, t]) => h(`li.${k}`, {}, h('span', {}, name), h('b', {}, sec(t))))), row('뛰어도 되는 구간', meters(Math.hypot(go.room[1][0] - go.room[0][0], go.room[1][1] - go.room[0][1])), 'room'), row('상위 10%', now.go ? sec(now.fast) : `${now.fast.toFixed(1)}초`), row('상위 50%', now.go ? sec(steps.reduce((n, x) => n + x[2], 0)) : `${(go.hold + go.chute - MID).toFixed(1)}초`));
     }
     const c = ([x, y]) => [x * 1000, y * 1000].map((v) => v.toFixed(1)), pin = (p, cls, ...kids) => svg('g', { class: cls, transform: `translate(${c(p)})` }, svg('g', { class: 'fix' }, ...kids)), dot = (p, r, cls) => pin(p, null, svg('circle', { r, class: cls }));
+    const drawn = new Map(), sign = (s) => { if (!drawn.has(`${s}`)) drawn.set(`${s}`, pin([s[1], s[2]], null, svg('g', { transform: `scale(${s[0] === 'fix' ? .95 : 1.2})` }, svg('g', { class: 'mag' }, ...mark(s[0], s[5], s[0] === 'fix' ? 1 : s[3]))))); };
     function draw() {
       const { side, pic } = places[map]; cam.show(pic); layer.setAttribute('aria-label', `${map} 낙하지점`);
       maps.replaceChildren(h('a', { href: '#tools', 'aria-label': '편의기능' }, '←'), ...names().map((m) => h('button', { 'aria-pressed': m === map, onclick: () => { if (m === map) return; turn++; map = m; line = goal = null; cam.set({ x: .5, y: .5, z: 1 }); draw(); } }, m)));
       pins = ['quiet', 'busy', 'fix'].flatMap((k) => spotsOf(map).filter((s) => s[0] === k)); // 고정젠이 맨 위
       const picked = goal && pins.find((s) => s[1] === goal[0] && s[2] === goal[1]);
-      const parts = pins.map((s) => pin([s[1], s[2]], s === picked ? 'here' : null, svg('g', { transform: `scale(${s[0] === 'fix' ? .95 : 1.2})` }, svg('g', { class: 'mag' }, ...mark(s[0], s[5], s[0] === 'fix' ? 1 : s[3]))))); icons = [...parts];
+      const parts = pins.filter((s) => drawn.has(`${s}`)).map((s) => { const el = drawn.get(`${s}`); if (s === picked) el.setAttribute('class', 'here'); else el.removeAttribute('class'); return el; }); icons = [...parts];
+      if (parts.length < pins.length) { const my = map; paced((function* () { for (const s of pins) { sign(s); yield; } })(), () => map === my).then(() => { if (map === my) draw(); }); } // 핀 수십 개를 한 번에 만들면 여는 순간이 끊긴다
       const flag = () => pin(goal, null, svg('path', { d: 'M0 0C-5-12-15-18-15-29A15 15 0 0 1 15-29C15-18 5-12 0 0Z', class: 'goal', transform: 'scale(.4)' }));
       flip.hidden = !line; wipe.hidden = !line && !goal;
       if (!line) { guide(); if (goal) parts.push(flag()); return world.replaceChildren(...parts); }
@@ -629,11 +664,12 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     const W = 560, H = 290, TOP_N = 100_000, L = 40, R = 14, T = 10, B = 26, LO = 900, HI = 1030, span = Math.log(TOP_N / 100), rate = (n) => gcoinRate(gcoinPlan(n));
     const X = (n) => L + Math.log(Math.max(100, n) / 100) / span * (W - L - R), Y = (r) => H - B - (r - LO) / (HI - LO) * (H - T - B), sizes = PACKS.map((p) => p[0]);
     const ns = [...Array.from({ length: 1001 }, (_, i) => Math.round(100 * Math.exp(i / 1000 * span))), ...sizes, ...[2, 3, 4, 5, 6, 7, 8].map((k) => k * sizes.at(-1))].sort((a, b) => a - b);
-    const dot = svg('circle', { r: 5 }), rule = svg('path', { class: 'at' }), val = h('b'), cap = h('small'), text = (x, y, s, end) => svg('text', { x, y, 'text-anchor': end }, s);
+    let curve; const dot = svg('circle', { r: 5 }), rule = svg('path', { class: 'at' }), val = h('b'), cap = h('small'), text = (x, y, s, end) => svg('text', { x, y, 'text-anchor': end }, s);
     const el = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `구간별 효율, 1만 원당 G-COIN. ${sizes.map((n) => `${n.toLocaleString()}개 ${Math.round(rate(n))}`).join(', ')}` },
       ...[900, 950, 1000].flatMap((r) => [svg('path', { class: 'grid', d: `M${L} ${Y(r)}H${W - R}` }), text(L - 8, Y(r) + 4, r.toLocaleString(), 'end')]),
       ...[...sizes, 20_000, 50_000, TOP_N].map((n) => text(X(n), H - 6, n < 20_000 ? n.toLocaleString() : `${n / 10_000}만`, n === TOP_N ? 'end' : 'middle')),
-      svg('path', { class: 'curve', d: `M${ns.map((n) => `${X(n).toFixed(1)} ${Y(rate(n)).toFixed(1)}`).join('L')}` }), rule, dot);
+      (curve = svg('path', { class: 'curve' })), rule, dot);
+    paced((function* () { const l = []; for (const n of ns) { l.push(`${X(n).toFixed(1)} ${Y(rate(n)).toFixed(1)}`); yield; } curve.setAttribute('d', `M${l.join('L')}`); })()); // 점 1천 개를 한 번에 계산하면 여는 순간이 끊긴다
     let now = 100;
     const show = (n) => { const r = rate(n), x = X(n); for (const m of [rule, dot]) m.style.display = n > TOP_N ? 'none' : ''; rule.setAttribute('d', `M${x} ${T}V${H - B}`); dot.setAttribute('cx', x); dot.setAttribute('cy', Y(r)); val.textContent = Math.round(r).toLocaleString(); cap.textContent = `${n.toLocaleString()} G-COIN`; };
     // 상품 크기 가까이는 그 크기에 붙이고, 나머지는 앞 두 자리로 끊는다
@@ -693,11 +729,12 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     let picked = null, ruler = null, hot = null;
     const layer = svg('svg', { 'aria-label': `${map} 지도`, role: 'group' }), tip = h('.spot-tip', { hidden: true, role: 'status' }), field = h('.field', {}, layer, tip);
     const line = svg('g', { class: 'rule' }), pins = [...spots].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0])).map((s) => {
-      const el = svg('g', { class: 'pin', tabindex: 0, role: 'button', 'aria-label': (s[5] ?? [undefined]).map((c) => nameOf(s[0], c)).join(', ') }, svg('g', {}, ...mark(s[0], s[5], s[0] === 'busy' || s[0] === 'quiet' ? s[3] : s[4] ? s[3] / s[4] : 1))), p = { s, el, keys: keysOf(s) };
+      const el = svg('g', { class: 'pin', tabindex: 0, role: 'button', 'aria-label': (s[5] ?? [undefined]).map((c) => nameOf(s[0], c)).join(', ') }, svg('g', {})), p = { s, el, keys: keysOf(s) };
       el.onpointerenter = () => { if (!drag) tell(p); }; el.onpointerleave = () => tell(picked); el.onfocus = () => { if (el.matches(':focus-visible')) tell(p); }; el.onblur = () => tell(picked);
       el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(p); } };
       return p;
     });
+    paced((function* () { for (const { s, el } of pins) { yield; el.firstChild.append(...mark(s[0], s[5], s[0] === 'busy' || s[0] === 'quiet' ? s[3] : s[4] ? s[3] / s[4] : 1)); } })()); // 핀 수백 개의 그림은 나눠 넣는다. 화면이 드러나기 전에 끝난다
     const group = svg('g', {}, ...pins.map((p) => p.el)); layer.append(group, line);
     const cam = camera(field, paint), { size, side, at, toMap, later } = cam; cam.show(pic);
     function paint() {
@@ -748,9 +785,8 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     const tabs = h('.maps', { role: 'group', 'aria-label': '맵' }, h('a', { href: '#tools', 'aria-label': '편의기능' }, '←'), names().map((m) => h('button', { 'aria-pressed': m === map, onclick: () => { if (m !== map) location.replace(`#tools/${encodeURIComponent(m)}`); } }, m)));
 
     const key = (e) => { if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return; if (ruler) setRuler(false); else if (picked) { picked = null; tell(null); } else location.hash = 'tools'; };
-    swap(() => {
-      if (decodeURIComponent(location.hash) !== `#tools/${map}`) return;
-      app.replaceChildren(h('.hub.atlas', {}, field, tabs, lay)); draw(); paint(); cam.watch(); addEventListener('keydown', key);
+    draw(); flip(h('.hub.atlas', {}, field, tabs, lay), () => decodeURIComponent(location.hash) === `#tools/${map}`, () => {
+      paint(); cam.watch(); addEventListener('keydown', key);
       if (!calm.matches) pins.filter((p) => !p.el.classList.contains('off')).forEach((p) => p.el.firstChild.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: 360, delay: 120 + Math.hypot(p.s[1] - 0.5, p.s[2] - 0.5) * 420, easing: 'cubic-bezier(.3, 1.5, .5, 1)', fill: 'backwards' }));
     });
     return () => { cam.end(); removeEventListener('keydown', key); };

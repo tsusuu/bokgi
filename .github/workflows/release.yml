@@ -84,6 +84,6 @@ jobs:
           gh release download "$old" --pattern '*.dmg' --dir dist
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/old dist/*.dmg; ditto /tmp/old/Bokgi.app "$app"; hdiutil detach /tmp/old
           CI= "$app/Contents/MacOS/Bokgi" & pid=$!
-          for i in $(seq 120); do ls -d "$HOME/Library/Application Support"/*/update/new.app >/dev/null 2>&1 && break; sleep 2; done
+          for i in $(seq 120); do [ -n "$(ls -d "$HOME/Library/Application Support"/*/update/{new.app,new/Bokgi.app} 2>/dev/null)" ] && break; sleep 2; done
           sleep 15; kill $pid; wait $pid || true
           now=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist"); echo "$old -> $now"; [ "$now" = "$new" ]

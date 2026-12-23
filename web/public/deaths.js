@@ -35,3 +35,5 @@ export function deaths(m, account) {
     return { t, by: foe === null ? null : m.name(foe), w: m.cause(kind, causer), d: foe === null ? null : Math.round(way(foe, t).d), mate: mate === null ? null : Math.round(mate), why };
   });
 }
+// 한 판에서 죽은 상황의 이름표들
+export const whyOf = (m, account) => ({ why: [...new Set(deaths(m, account).flatMap((d) => d.why))] });

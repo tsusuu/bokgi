@@ -5,7 +5,7 @@ import { trend, unseen } from './rp.js';
 import { Match, killers } from './review.js';
 import { load, save, unpack, packed, past, digest, zip, dump, restore as unload, packs, drop } from './kept.js';
 export { packed, past, digest, packs };
-import { deaths } from './deaths.js';
+import { deaths, whyOf } from './deaths.js';
 import { habit, habits as team } from './stats.js';
 
 const post = async (path, body) => {
@@ -33,6 +33,11 @@ export const below = (hash) => steps()[hash];
 export const entered = (hash, up) => { if (!/^#?(p|link-.*)?$/.test(hash)) sessionStorage.steps = JSON.stringify({ ...steps(), [up]: hash }); };
 // 즐겨찾기. 검색 기록에서 밀려나거나 기록을 지워도 남는다
 export const stars = () => box('stars', []);
+// 즐겨찾기한 클랜 [{ id, name, tag }]
+export const clanStars = () => box('clans', []);
+export function starClan({ id, name, tag }) { const l = clanStars(), on = !l.some((c) => c.id === id); localStorage.clans = JSON.stringify(on ? [...l, { id, name, tag }] : l.filter((c) => c.id !== id)); return on; }
+// 클랜이 이름이나 태그를 바꿨으면 즐겨찾기도 바꾼다
+export function knownClan({ id, name, tag }) { if (name && clanStars().some((c) => c.id === id)) localStorage.clans = JSON.stringify(clanStars().map((c) => (c.id === id ? { id, name, tag } : c))); }
 export function star(name) { const l = stars(), on = !l.includes(name); localStorage.stars = JSON.stringify(on ? [...l, name] : l.filter((n) => n !== name)); if (!on && !names().includes(name)) localStorage.found = JSON.stringify([name, ...names()].slice(0, 8)); return on; } // 해제한 이름은 기록에 남겨 되돌릴 수 있게
 // 즐겨찾기한 매치 [{ id, who, map, rank, kills }], 나중에 넣은 것부터. who: 누구의 매치로 볼지(목록 한 줄 row:<판>:<계정>을 찾는 데도 쓴다). 매치 기록은 kept.js에 있다
 export const saved = () => box('saved', []);
@@ -94,7 +99,7 @@ export async function myScore(name) {
   const p = r.points?.find((x) => x.mode === s.mode);
   return s.rounds ? { rp: p?.at > s.at ? p.rp : s.rp } : {};
 }
-// 한 사람의 최근 14일 경쟁전 { id, games: [{ id, at, rank, kills, assists, delta?, s? }] }, 새 판부터. 매치 정보만 받고(상세 전적은 안 받음) 뽑은 것은 PC에 남긴다. delta는 봇이 잰 판만
+// 한 사람의 최근 14일 경쟁전 { id, games: [{ id, at, rank, kills, assists, delta?, s? }] }, 새 판부터. 매치 정보만 받고(상세 전적은 안 받음) 뽑은 것은 PC에 남긴다. delta는 봇이 잰 판만. played: BP를 주는 모든 매치(목표 BP)
 // shortcut: 최근 200매치까지. 14일에 그보다 많이 하는 사람은 하루 판 수가 적게 잡힌다
 export async function myGames(name, on) {
   const r = found.get(name) ?? await seek(name, 1); if (!r.id) return r;
@@ -102,15 +107,15 @@ export async function myGames(name, on) {
   for (let i = 0; i < ids.length; i += 10) {
     await front(); if (!on()) return { stopped: true };
     out.push(...await Promise.all(ids.slice(i, i + 10).map(async (id) => {
-      const k = `game:${id}:${r.id}`, old = await load(k); if (old) return { id, ...old };
-      try { const p = packer(await match(id)).finish(), x = p.players.find((y) => y.a === r.id), g = { at: p.at, type: p.type, rank: x.r, kills: x.k, assists: x.as }; raw.delete(id); save(k, g); return { id, ...g }; } catch { lost++; return null; }
+      const k = `game:${id}:${r.id}`, old = await load(k); if (old?.sv != null) return { id, ...old };
+      try { const p = packer(await match(id)).finish(), x = p.players.find((y) => y.a === r.id), g = { at: p.at, type: p.type, rank: x.r, kills: x.k, assists: x.as, dmg: x.dm, sv: x.sv, teams: new Set(p.players.map((y) => y.t)).size }; raw.delete(id); save(k, g); return { id, ...g }; } catch { if (old) return { id, ...old }; lost++; return null; }
     })));
   }
   if (lost && lost === ids.length) return { failed: 0 };
-  return { id: r.id, lost, games: out.filter((g) => g?.type === 'competitive' && g.rank && Date.now() - g.at < 14 * 86_400_000).map((g) => { const p = real.get(g.id); return p ? { ...g, delta: p.delta, s: p.rp - p.delta } : g; }).sort((a, b) => b.at - a.at) };
+  return { id: r.id, lost, played: out.filter((g) => g?.sv != null && !['custom', 'training'].includes(g.type) && Date.now() - g.at < 14 * 86_400_000), games: out.filter((g) => g?.type === 'competitive' && g.rank && Date.now() - g.at < 14 * 86_400_000).map((g) => { const p = real.get(g.id); return p ? { ...g, delta: p.delta, s: p.rp - p.delta } : g; }).sort((a, b) => b.at - a.at) };
 }
 // 그 매치들에서 죽은 상황 [{ id, why: [이름표] }]. 상세 전적을 받아 둔 매치만
-export const whys = (account, ids, on) => digest('why', 1, account, ids, (m) => ({ why: [...new Set(deaths(m, account).flatMap((d) => d.why))] }), { ready: front, signal: { get aborted() { return !on(); } } });
+export const whys = (account, ids, on) => digest('why', 1, account, ids, (m) => whyOf(m, account), { ready: front, signal: { get aborted() { return !on(); } } });
 // 상세 전적의 양각과 미사용 소모품: 이 매치와 그전 매치(같은 종류·모드) 30개까지. 웹의 /api/habits와 같은 모양. out: 상세 전적, signal: 화면을 떠나면 멈춤
 export async function habits(out, account, signal) {
   const me = out.players.find((p) => p.a === account); if (!me) return [];
@@ -118,7 +123,7 @@ export async function habits(out, account, signal) {
   return [team(await digest('habit', 1, account, [out.id, ...ids], habit, { signal, ready: front }), squad)];
 }
 // 모두에게 같은 값. 서버가 때마다 만들어 둔 것을 받아 PC에 두고, 그동안은 다시 묻지 않는다. 물을 때는 가진 것을 모두 한 번에 확인해 바뀐 것만 받는다
-const SHARED = ['now', 'level', 'rp', 'board', 'streamers'], got = {}, hour = 3600_000; // got: { at: 서버가 만든 때, data, seen: 확인한 때 }
+const SHARED = ['now', 'level', 'rp', 'board', 'streamers', 'clans'], got = {}, hour = 3600_000; // got: { at: 서버가 만든 때, data, seen: 확인한 때 }
 let line = Promise.resolve(); // 동시에 물어도 차례로 하나씩
 const share = (kind) => (line = line.catch(() => {}).then(async () => {
   const k = (x) => `pub:${PUB}:${x}`, now = Date.now(); for (const x of SHARED) got[x] ??= await load(k(x));
@@ -129,7 +134,7 @@ const share = (kind) => (line = line.catch(() => {}).then(async () => {
   for (const x of ask) { got[x] = { ...(r.have[x] ?? got[x]), seen: now }; save(k(x), got[x]); }
   return got[kind].data;
 }));
-export const level = () => share('level'), now = () => share('now'), streamers = () => share('streamers'), board = () => share('board'); // 티어별 평균, 편의기능 자료, 스스로 등록한 스트리머, 아시아 경쟁전 상위 500위
+export const level = () => share('level'), now = () => share('now'), streamers = () => share('streamers'), board = () => share('board'), clanBoard = () => share('clans'); // 티어별 평균, 편의기능 자료, 스스로 등록한 스트리머, 아시아 경쟁전 상위 500위, 클랜 랭킹(web/src/ladder.js)
 export const rp = async () => { const r = await share('rp'); return r.rp ?? { failed: 404, ...r }; }; // 점수 기준표
 // 경쟁전마다 내 시작 점수와, 상대 가운데 서버가 점수를 아는 사람들의 점수 [{ at, mine, all, of: 상대 수 }]. list: brief들, points: 검색 결과의 점수 기록.
 // 상대 점수는 판이 끝나고 몇 시간에 걸쳐 모이므로 12시간이 지난 것만 PC에 남긴다
@@ -323,12 +328,13 @@ export const older = (list, days) => { const keep = new Set(saved().map((g) => g
 export async function erase(list) { const ids = new Set(list.map((g) => g.id)); await drop(ids); localStorage.opened = JSON.stringify(opened().filter((g) => !ids.has(g.id))); } // 이어 보기에서도 뺀다
 // 기록 백업(설정). 넣을 것만 고른다: 로그인 열쇠(link, linking)와 화면 설정은 넣지 않고, 불러올 때도 여기 있는 것만 받는다
 const FILM = /^(tube|film):[\w-]{1,64}/, NAME = /^[\w-]{2,30}$/;
-export const backup = async (step) => dump({ found: names(), stars: stars(), saved: saved(), tools: box('tools', []), toolsRest: box('toolsRest', []), season: box('season', {}), films: Object.fromEntries(Object.entries({ ...localStorage }).filter(([k]) => FILM.test(k))), foes: await foeBook(), aim: localStorage.aim, guess: box('guess', null) }, step, front);
+export const backup = async (step) => dump({ found: names(), stars: stars(), clans: clanStars(), saved: saved(), tools: box('tools', []), toolsRest: box('toolsRest', []), season: box('season', {}), films: Object.fromEntries(Object.entries({ ...localStorage }).filter(([k]) => FILM.test(k))), foes: await foeBook(), aim: localStorage.aim, guess: box('guess', null), bp: box('bp', null) }, step, front);
 // 이 PC에 있는 것이 먼저고, 없는 것만 더한다
 export async function restore(file, step) {
   const r = await unload(file, step, front); if (r.error) return r;
-  const { found: names2 = [], stars: stars2 = [], saved: kept2 = [], tools = [], toolsRest = [], season: s2 = {}, films = {}, foes = {}, aim, guess } = r.more, join = (a, b) => [...new Set([...a, ...b.filter((n) => NAME.test(n))])];
+  const { found: names2 = [], stars: stars2 = [], clans: clans2 = [], saved: kept2 = [], tools = [], toolsRest = [], season: s2 = {}, films = {}, foes = {}, aim, guess, bp } = r.more, join = (a, b) => [...new Set([...a, ...b.filter((n) => NAME.test(n))])];
   localStorage.stars = JSON.stringify(join(stars(), stars2)); localStorage.found = JSON.stringify(join(names(), names2).slice(0, 8)); localStorage.tools = JSON.stringify(join(box('tools', []), tools)); localStorage.toolsRest = JSON.stringify(join(box('toolsRest', []), toolsRest));
+  localStorage.clans = JSON.stringify([...clanStars(), ...clans2.filter((c) => /^clan\.\w{1,64}$/.test(c?.id) && typeof c.name === 'string' && !clanStars().some((x) => x.id === c.id)).map((c) => ({ id: c.id, name: c.name.slice(0, 60), tag: typeof c.tag === 'string' ? c.tag.slice(0, 20) : null }))]);
   localStorage.saved = JSON.stringify([...saved(), ...kept2.filter((g) => /^[\w-]{1,64}$/.test(g?.id) && !saved().some((x) => x.id === g.id))]);
   const s = box('season', {});
   for (const [n, theirs] of Object.entries(s2)) if (NAME.test(n) && theirs?.at) s[n] = s[n] ? seasons(s[n], theirs) : theirs;
@@ -336,6 +342,7 @@ export async function restore(file, step) {
   for (const [k, v] of Object.entries(films)) if (FILM.test(k) && localStorage.getItem(k) === null) localStorage.setItem(k, v);
   if (!localStorage.aim && Number.isInteger(Number(aim)) && aim >= 1000 && aim <= 9999) localStorage.aim = aim; // 목표 점수
   if (!localStorage.guess && [guess?.n, guess?.me, guess?.app].every((v) => Number.isInteger(v) && v >= 0)) localStorage.guess = JSON.stringify({ n: guess.n, me: guess.me, app: guess.app }); // 자기장 맞히기
+  if (!localStorage.bp && bp) localStorage.bp = JSON.stringify((await import('./bp.js')).tidy(bp)); // 목표 BP
   const b = await foeBook(); b.seen = { ...foes.seen, ...b.seen };
   for (const [a, f] of Object.entries(foes.list ?? {})) b.list[a] = b.list[a] ? { ...f, ...b.list[a], who: [...new Set([...b.list[a].who, ...f.who])] } : f;
   polled = 0; await save('foes', b);

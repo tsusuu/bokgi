@@ -23,24 +23,37 @@ export async function past(account, not = []) {
   const list = await Promise.all(ids.map(async (id) => { const info = await load(`row:${id}:${account}`); return info && { id, state: 'ok', at: info.at, info, thin: !have.has(id) }; }));
   return list.filter(Boolean).sort((a, b) => b.at - a.at);
 }
+async function here(id, account, make) {
+  const p = await unpack(id), i = p?.players.findIndex((x) => x.a === account) ?? -1; if (i < 0) return {};
+  await rest(); // 압축을 풀어 읽은 일과 같은 프레임에 잇달아 하지 않는다
+  const m = new Match(); await paced(m.read(p)); return { of: make(m, i) };
+}
 // 여러 판에서 한 사람의 값을 판마다 하나씩 뽑는다. make(Match, 그 사람 번호)의 결과를 PC에 남겨 다음에는 다시 풀지 않는다. make를 고치면 v를 올린다.
 // 상세 전적이 없는 판과 그 사람이 없는 판은 뺀다. signal: 화면을 떠나면 멈춤, ready: 한 판을 풀기 전에 기다릴 것(앱이 앞에 올 때까지), step(끝낸 수, 전체)
+// 세는 일은 tally.js가 화면과 따로 한다. Worker를 못 띄우면 null을 주고, 화면에서 센다
+function counter(kind, account) {
+  if (!globalThis.Worker) return null;
+  const w = new Worker('tally.js', { type: 'module' }); let done;
+  w.onmessage = ({ data }) => done(data); w.onerror = () => done(null);
+  return { ask: (id) => new Promise((ok) => { done = ok; w.postMessage({ kind, id, account }); }), end: () => w.terminate() };
+}
 export async function digest(kind, v, account, ids, make, { signal, ready, step } = {}) {
-  const have = await packed(), todo = ids.filter((id) => have.has(id)), out = [];
+  const have = await packed(), todo = ids.filter((id) => have.has(id)), out = []; let w;
   for (const [n, id] of todo.entries()) {
     const k = `${kind}:${id}:${account}`; let old = await load(k);
     if (old?.v !== v) {
       step?.(n, todo.length); await ready?.(); if (signal?.aborted) break;
-      const p = await unpack(id), i = p?.players.findIndex((x) => x.a === account) ?? -1;
-      if (i < 0) continue;
-      await rest(); // 압축을 풀어 읽은 일과 같은 프레임에 잇달아 하지 않는다
-      try { const m = new Match(); await paced(m.read(p)); old = { v, of: make(m, i) }; } catch (e) { console.error(e); continue; }
+      if (w === undefined) w = counter(kind, account);
+      let got = w && await w.ask(id); if (w && !got) { w.end(); w = null; }
+      try { got ??= await here(id, account, make); } catch (e) { got = { error: e }; }
+      if (got.error) console.error(got.error); if (!got.of) continue;
+      old = { v, of: got.of };
       await save(k, old);
     }
     if (signal?.aborted) break;
     out.push({ id, ...old.of });
   }
-  return out;
+  w?.end(); return out;
 }
 
 // 상세 전적마다 { id, size: 바이트, at: 매치를 한 때(목록 한 줄이 없으면 모름) }

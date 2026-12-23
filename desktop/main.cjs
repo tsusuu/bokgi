@@ -60,7 +60,7 @@ function updates() {
   autoUpdater.on('error', () => { if (now?.next && !now.ready) tell({ next: now.next, failed: '업데이트 실패, 다시' }); });
   autoUpdater.on('download-progress', (p) => tell({ next: now?.next ?? '', percent: Math.floor(p.percent) }));
   autoUpdater.on('update-downloaded', (i) => ready(i.version));
-  if (mac) require('original-fs').rm(path.join(app.getPath('userData'), 'update', 'old.app'), { recursive: true, force: true }, () => {}); // 바꾸고 남은 옛 버전
+  if (mac) for (const f of ['old', 'old.app']) require('original-fs').rm(path.join(app.getPath('userData'), 'update', f), { recursive: true, force: true }, () => {}); // 바꾸고 남은 옛 버전(old.app은 1.3.11까지의 이름)
   if (mac) app.on('will-quit', () => { try { swap?.(); } catch { /* 옛 버전 그대로. 다음에 켤 때 다시 받는다 */ } });
   const look = async () => {
     const r = await autoUpdater.checkForUpdates().catch(() => null), next = r?.isUpdateAvailable ? r.updateInfo.version : null;
@@ -76,7 +76,7 @@ function updates() {
 }
 // 맥의 기본 업데이트 기능은 유료 서명이 있어야 돌아서, 설치 파일을 받아 앱 폴더를 직접 바꾼다. 돌려주는 함수를 부르면 바뀐다
 async function fetchMac({ url, info }, percent) {
-  const bundle = path.resolve(process.execPath, '../../..'), dir = path.join(app.getPath('userData'), 'update'), dmg = path.join(dir, 'new.dmg'), disk = path.join(dir, 'disk'), fresh = path.join(dir, 'new.app');
+  const bundle = path.resolve(process.execPath, '../../..'), dir = path.join(app.getPath('userData'), 'update'), dmg = path.join(dir, 'new.dmg'), disk = path.join(dir, 'disk'), fresh = path.join(dir, 'new', 'Bokgi.app'); // 파일 이름이 다르면 맥의 검색과 실행기가 옮긴 뒤에도 그 이름(new)으로 기억한다
   const run = (cmd, ...args) => require('node:util').promisify(require('node:child_process').execFile)(cmd, args);
   try { if (bundle.includes('/AppTranslocation/')) throw 0; fs.accessSync(path.dirname(bundle), fs.constants.W_OK); fs.accessSync(bundle, fs.constants.W_OK); } catch { throw Object.assign(new Error('where'), { where: true }); }
   await run('/usr/bin/hdiutil', 'detach', '-force', disk).catch(() => {}); // 지난번에 중간에 꺼졌을 때
@@ -88,7 +88,7 @@ async function fetchMac({ url, info }, percent) {
   await run('/usr/bin/hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', disk, dmg);
   try { await run('/usr/bin/ditto', path.join(disk, 'Bokgi.app'), fresh); } finally { await run('/usr/bin/hdiutil', 'detach', '-force', disk).catch(() => {}); }
   fs.rmSync(dmg);
-  return () => { const old = path.join(dir, 'old.app'); fs.renameSync(bundle, old); try { fs.renameSync(fresh, bundle); } catch (e) { fs.renameSync(old, bundle); throw e; } };
+  return () => { const old = path.join(dir, 'old', 'Bokgi.app'); fs.mkdirSync(path.dirname(old), { recursive: true }); fs.renameSync(bundle, old); try { fs.renameSync(fresh, bundle); } catch (e) { fs.renameSync(old, bundle); throw e; } };
 }
 
 function openFile(file, from) {
