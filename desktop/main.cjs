@@ -1,6 +1,8 @@
-// 배그 복기 앱: 웹과 같은 화면을 앱 안의 파일로 띄우고, 내려받은 판 파일(.bokgi)을 보여 준다
+// Pluno 앱: 웹과 같은 화면을 앱 안의 파일로 띄우고, 내려받은 판 파일(.bokgi)을 보여 준다
 const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, session, shell } = require('electron');
 const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url'), { parse, linkOf } = require('./file.cjs');
+// 보이는 이름만 바꿨다. package.json의 맨 위 productName(Bokgi)은 기록이 든 폴더 이름이고, 맥의 Bokgi.app은 예전 버전이 업데이트할 때 찾는 이름이라 그대로 둔다(맥에서 보이는 이름은 mac/*.lproj). build.productName을 한글로 하면 맥 앱이 켜지지 않는다
+const NAME = 'Pluno';
 const WEB = app.isPackaged ? path.join(process.resourcesPath, 'web') : path.join(__dirname, '../web/public'), HOME = 'app://bokgi/index.html';
 const SITE = (!app.isPackaged && process.env.BOKGI_SITE) || 'https://pubg-review.devsworker.workers.dev';
 // 웹에서 새 화면을 받아 쓴다. 화면이 이 앱에 없는 기능을 부르게 되면 SHELL과 web/src/index.js의 SHELL을 함께 올린다
@@ -158,9 +160,12 @@ else {
     const mac = process.platform === 'darwin', up = app.isPackaged && !process.env.CI ? updates() : null;
     const look = () => { if (app.isPackaged || process.env.BOKGI_SITE) lookAgain(up); };
     app.on('browser-window-focus', look); app.on('web-contents-created', (_, c) => c.on('did-navigate-in-page', look));
+    // 컴퓨터를 켤 때 실행. 값이 오면 바꾸고, 늘 컴퓨터에 실제로 적힌 상태를 답한다. 개발 중에는 Electron 자체가 등록되므로 하지 않는다
+    ipcMain.handle('boot', (_, on) => { if (!app.isPackaged) return null; if (typeof on === 'boolean') app.setLoginItemSettings({ openAtLogin: on }); return app.getLoginItemSettings().openAtLogin; });
     ipcMain.handle('version', () => app.getVersion()); ipcMain.handle('update', () => up?.check() ?? null); ipcMain.handle('install', () => up?.install());
+    app.setAboutPanelOptions({ applicationName: NAME });
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      ...(mac ? [{ role: 'appMenu' }] : []),
+      ...(mac ? [{ role: 'appMenu', submenu: [{ label: `${NAME} 정보`, role: 'about' }, { type: 'separator' }, { label: `${NAME} 가리기`, role: 'hide' }, { label: '기타 가리기', role: 'hideOthers' }, { label: '모두 보기', role: 'unhide' }, { type: 'separator' }, { label: `${NAME} 종료`, role: 'quit' }] }] : []),
       { label: '파일', submenu: [{ label: '열기…', accelerator: 'CmdOrCtrl+O', click: (_, w) => choose(w) }, ...(mac ? [{ label: '최근 항목', role: 'recentDocuments', submenu: [{ label: '지우기', role: 'clearRecentDocuments' }] }] : []), { type: 'separator' }, { label: '닫기', role: 'close' }] },
       { label: '편집', submenu: [{ label: '복사', role: 'copy' }, { label: '붙여넣기', role: 'paste' }, { label: '모두 선택', role: 'selectAll' }] },
       { label: '보기', submenu: [{ label: '확대', role: 'zoomIn' }, { label: '축소', role: 'zoomOut' }, { label: '원래 크기', role: 'resetZoom' }, { type: 'separator' }, { label: '전체 화면', role: 'togglefullscreen' }] },

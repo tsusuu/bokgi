@@ -5,8 +5,8 @@ exports.VERSION = 1;
 exports.linkOf = (url) => /^bokgi:\/\/open\/([\w-]{1,64}(?:@\d{1,5})?(?:~account\.\w{1,64})?)$/.exec(url)?.[1] ?? null;
 exports.parse = (bytes) => {
   let d;
-  try { d = JSON.parse(gunzipSync(bytes, { maxOutputLength: 64 << 20 }).toString()); } catch { throw new Error('배그 복기 파일이 아니거나 손상됨'); }
+  try { d = JSON.parse(gunzipSync(bytes, { maxOutputLength: 64 << 20 }).toString()); } catch { throw new Error('Pluno 파일이 아니거나 손상됨'); }
   if (d?.v > exports.VERSION) throw new Error('앱 업데이트 필요');
-  if (d?.v !== exports.VERSION || typeof d.id !== 'string' || !d.api?.[`match/${d.id}`]?.players || !Array.isArray(d.tiers)) throw new Error('배그 복기 파일이 아니거나 손상됨');
+  if (d?.v !== exports.VERSION || typeof d.id !== 'string' || !d.api?.[`match/${d.id}`]?.players || !Array.isArray(d.tiers)) throw new Error('Pluno 파일이 아니거나 손상됨');
   return d;
 };

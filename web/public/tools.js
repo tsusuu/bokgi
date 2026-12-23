@@ -72,29 +72,35 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     team: ['팀 나누기', '#ff9fd0', 'M8 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM2.500 19c0-4 2.500-7 5.500-7s5.500 3 5.500 7zM17 5a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM15 19h6.500c0-3.500-2-6-4.500-6-1 0-1.900.4-2.700 1.100.5 1.400.7 3 .7 4.900z', teams],
     cup: ['대회 점수', '#ffd86b', 'M7 3h10v2h4c0 4-1.500 6.500-4.600 7-.8 1.600-2 2.600-3.400 2.900V18h4v3H7v-3h4v-3.100c-1.400-.3-2.600-1.300-3.400-2.900C4.500 11.500 3 9 3 5h4zM5.300 7c.3 1.500.9 2.400 1.800 2.800L7 7zM18.700 7H17l-.1 2.800c.9-.4 1.500-1.300 1.800-2.800z', cups],
     coin: ['G-COIN 계산', '#f2c14e', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 4.500a7.500 7.500 0 1 1 0 15 7.500 7.500 0 0 1 0-15zM12 7.500l4.500 4.500-4.500 4.500L7.500 12z', (at) => at.append(coins())],
+    next: ['자기장 예측', '#8fd8ff', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 6.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM16 6.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM12 10.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM8 14.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM16 14.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400z', (at) => {
+      let end = null, gone = false; at.classList.add('landing'); // 열 때만 불러온다
+      import('./guess.js').then((g) => { if (!gone) end = g.screen(at, { h, svg, seg, camera, places, readShot, pasting }); }).catch((e) => { console.error(e); at.append(h('.controls', {}, h('.answer', { role: 'alert' }, h('small', {}, '불러오지 못함. 앱을 다시 켜 주세요')), h('a.btn', { href: '#tools' }, '편의기능'))); });
+      return () => { gone = true; end?.(); };
+    }],
     foes: ['제재된 상대', '#ff7a6b', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 4.500a7.500 7.500 0 0 1 4.400 1.400L5.900 16.400A7.500 7.500 0 0 1 12 4.500zM18.100 7.600a7.500 7.500 0 0 1-10.500 10.500z', (at) => at.append(foes())],
   };
+  const LAB = ['next', 'draw']; // 놀이터 · 실험실: 장난 기능. 즐겨찾기하면 위로 가고, 풀면 이 칸으로 돌아온다
   const art = (d) => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, path(d, 'currentColor', { 'fill-rule': 'evenodd' }));
   function home() {
     const maps = h('section.map-row', { 'aria-label': '지도' });
     // 자주 쓰는 기능은 맵 아래 따로. 순서는 끌어서 바꾸고, 두 묶음 사이로 끌면 지정·해제도 된다. PC에만 남긴다
-    let held = null; const has = (id) => Object.hasOwn(APPS, id), sorted = () => { const on = box('tools', []).filter(has); return [on, [...new Set([...box('toolsRest', []), ...Object.keys(APPS)])].filter((id) => has(id) && !on.includes(id))]; };
-    const group = (name) => h('section.apps', { 'aria-label': name, ondragover: over, ondrop: () => { if (held) [localStorage.tools, localStorage.toolsRest] = [often, rest].map((g) => JSON.stringify([...g.querySelectorAll('.tile')].map((t) => t.dataset.id))); } });
+    let held = null; const has = (id) => Object.hasOwn(APPS, id), sorted = () => { const on = box('tools', []).filter(has); return [on, [...new Set([...box('toolsRest', []), ...Object.keys(APPS)])].filter((id) => has(id) && !on.includes(id))]; }, split = () => { const [on, off] = sorted(); return [on, off.filter((id) => !LAB.includes(id)), off.filter((id) => LAB.includes(id))]; };
+    const group = (name) => h('section.apps', { 'aria-label': name, ondragover: over, ondrop: () => { if (held) [localStorage.tools, localStorage.toolsRest] = [[often], [rest, lab]].map((l) => JSON.stringify(l.flatMap((g) => [...g.querySelectorAll('.tile')].map((t) => t.dataset.id)))); } });
     const over = (e) => {
-      if (!held) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move';
       const at = e.target.closest('.tile'), g = e.currentTarget;
+      if (!held || g === (LAB.includes(held.dataset.id) ? rest : lab)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move';
       if (!at) { if (held.parentNode !== g) g.append(held); } else if (at !== held) at[held.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_FOLLOWING ? 'after' : 'before'](held);
     };
-    const often = group('자주 쓰는 기능'), rest = group('다른 기능');
-    const fill = () => { const lists = sorted(), some = lists[0].length > 0; [often, rest].forEach((g, i) => g.replaceChildren(...(some ? [h('h2', {}, g.getAttribute('aria-label'))] : []), ...lists[i].map((id) => tile(id, !i)))); often.hidden = !some; };
+    const often = group('자주 쓰는 기능'), rest = group('다른 기능'), lab = group('놀이터 · 실험실'); lab.classList.add('lab');
+    const fill = () => { const lists = split(), some = lists[0].length > 0; [often, rest, lab].forEach((g, i) => g.replaceChildren(...(some || g === lab ? [h('h2', {}, g.getAttribute('aria-label'))] : []), ...lists[i].map((id) => tile(id, !i)))); often.hidden = !some; lab.hidden = !lists[2].length; };
     const mark = (id) => { const [on] = sorted(); localStorage.tools = JSON.stringify(on.includes(id) ? on.filter((x) => x !== id) : [...on, id]); swap(() => { fill(); document.querySelector(`[data-id=${id}] .star`)?.focus(); }); };
     const tile = (id, on) => { const [name, color, d, run] = APPS[id]; return h('.tile', { 'data-id': id, style: `--k:${color}`, draggable: 'true', ondragstart: (e) => { held = e.currentTarget; e.dataTransfer.setData('x-tool', id); e.dataTransfer.effectAllowed = 'move'; setTimeout(() => held?.classList.add('held')); }, ondragend: () => { held = null; fill(); } }, h('button.shot', { onclick: (e) => enter(e.currentTarget, run.to ? run.to() : `tools/${id}`) }, h('.pic'), art(d), h('b', {}, name)), h('button.star', { 'aria-label': `${name} 자주 쓰는 기능`, 'aria-pressed': on, title: on ? '자주 쓰는 기능 해제' : '자주 쓰는 기능', onclick: () => mark(id) })); };
     fill();
     mapRow(maps); const old = info; load().then(() => { if (info !== old) mapRow(maps); });
     return swap(() => {
       if (location.hash !== '#tools') return;
-      app.replaceChildren(hub(nav(), h('.home.kit-home', {}, title('tools'), maps, often, rest)));
-      scrollTo(0, 0); rise([...maps.querySelectorAll('.shot'), ...often.querySelectorAll('.tile'), ...rest.querySelectorAll('.tile')]);
+      app.replaceChildren(hub(nav(), h('.home.kit-home', {}, title('tools'), maps, often, rest, lab)));
+      scrollTo(0, 0); rise([...maps.querySelectorAll('.shot'), ...often.querySelectorAll('.tile'), ...rest.querySelectorAll('.tile'), ...lab.querySelectorAll('.tile')]);
     });
   }
   // 도구 하나. 끝낼 때 부를 함수를 준다
@@ -351,11 +357,11 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
   // 브라우저가 디스코드 확인을 마치고 bokgi://open/link-<c>로 이 앱을 열면 여기로 온다. 앱이 가진 열쇠를 내야 연결된다
   async function finish(c) {
     location.replace('#tools');
-    const key = localStorage.linking, r = key ? await find.ask('finish', { c }, key) : { none: true };
-    if (r.name) { localStorage.removeItem('linking'); find.keep({ key, name: r.name, pubg: r.pubg, guilds: r.guilds, guild: r.guild }); again(); }
+    const key = localStorage.linking, old = find.linked()?.key, r = key ? await find.ask('finish', { c }, key) : { none: true };
+    if (r.name) { localStorage.removeItem('linking'); find.keep({ key, name: r.name, pubg: r.pubg, guilds: r.guilds, guild: r.guild }); if (old) find.ask('leave', {}, old); again(); } // 다시 연결했으면 예전 열쇠는 서버에서 지운다
     linking(r.name ? undefined : '로그인 실패, 다시');
   }
-  function linking(why) {
+  function linking(why, redo) { // redo: 로그인한 채로 다시 연결(새로 봇을 넣은 서버는 로그인할 때 목록에 들어온다)
     const body = h('div'), line = (text, ...kids) => h('.set', {}, h('span', {}, text), ...kids);
     const box = h('dialog.settings.linking', { 'aria-label': '디스코드 로그인', onclose: () => box.remove(), ...blank(() => box.close()) }, h('header', {}, h('h2', {}, '디스코드 로그인'), h('button.x', { 'aria-label': '닫기', onclick: () => box.close() }, '×')), body);
     const start = async () => {
@@ -377,7 +383,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
         line('배그 닉네임', l.pubg ? h('b', {}, l.pubg) : form), say);
     };
     document.body.append(box); box.showModal();
-    if (!find.linked()) { ready(why); return body.querySelector('button').focus(); }
+    if (!find.linked() || why || redo) { ready(why); return body.querySelector('button').focus(); }
     done();
     find.ask('me').then((r) => { if (!box.isConnected) return; if (r.none) { ready('로그인이 풀림'); again(); } else if (r.name) { const was = find.linked().pubg; find.keep({ ...find.linked(), name: r.name, pubg: r.pubg, guilds: r.guilds, guild: r.guild }); if (r.pubg !== was) done(); } });
   }
@@ -396,12 +402,22 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     w.onmessage = ({ data }) => (data.error ? end(no, new Error(data.error)) : end(ok, data.answer)); w.onerror = (e) => end(no, e);
     w.postMessage({ file, zone, places: Object.fromEntries(Object.entries(places).filter(([, p]) => p.pic).map(([m, p]) => [m, { pic: p.pic, side: p.side }])) });
   });
+  // 캡처를 받는 단추 둘과 단축키. 자기장 생존율과 자기장 예측이 같이 쓴다. take(파일), say(큰 글, 작은 글)
+  function pasting(take, say) {
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) take(file.files[0]); file.value = ''; } });
+    const paste = (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); take(f); } else say('클립보드에 이미지 없음', '게임 지도를 연 화면을 캡처'); };
+    // 버튼은 클립보드를 직접 읽는다. 앱은 1.3.8부터 허락하고, 그 전 앱에서는 단축키를 알린다
+    const keys = matchMedia('(pointer: coarse)').matches ? '' : /Mac/.test(navigator.platform) ? '⌘V' : 'Ctrl+V';
+    const read = async () => { let l; try { l = await navigator.clipboard.read(); } catch (e) { console.warn(e); return say(keys ? `${keys}로 붙여넣기` : '캡처 열기로 선택', '클립보드 읽기 권한 없음'); } for (const x of l) { const type = x.types.find((v) => v.startsWith('image/')); if (type) return take(await x.getType(type)); } say('클립보드에 이미지 없음', '게임 지도를 연 화면을 캡처'); };
+    addEventListener('paste', paste);
+    return { button: h('button.go-draw', { onclick: read }, '캡처 붙여넣기', keys && h('kbd', {}, keys)), open: h('button.btn', { onclick: () => file.click() }, '캡처 열기'), end: () => removeEventListener('paste', paste) };
+  }
   // 자기장 생존율: 그 자리에 있던 팀이 다음 원까지 살아남을 확률을 맵 전체에 축구 히트맵처럼 겹친다. 캡처를 넣으면 읽은 블루존과 흰 원을 선으로 겹치고, 흰 원까지의 거리도 색에 넣고, 블루존 안의 좋은 자리를 고른다. 팀원 위치도 캡처에서 읽어 남은 사람 수, 지형, 자리로 승리 확률을 낸다. 계산은 모두 이 PC에서, 캡처를 넣을 때만 한다
   const wide = () => lead(READY.map((k) => MAPS[k][0])).filter((m) => places[m]?.pic); // 칸 점수를 잰 맵
   function zones(at) {
     let map = wide()[0] ?? '에란겔', n = 3, men = 4, left = CROWD[2], circle = null, zone = null, squad = [], turn = 0, hot = null, note = null; const ground = {}, plan = svg('g', {}); // 캡처에서 읽은 circle(흰 원)과 zone(블루존), 읽은 팀원 자리 squad: m. note: 못 읽었을 때의 알림. left: 남은 사람(우리 포함)
     const world = svg('g', {}), layer = svg('svg', { role: 'img' }, world), tip = h('.spot-tip', { hidden: true }), field = h('.field.dropmap.zonemap', {}, layer, tip), out = h('.answer', { 'aria-live': 'polite' }), more = h('.jump-plan'), sets = h('.zone-sets'), crowd = h('.zone-sets'), maps = h('.maps', { role: 'group', 'aria-label': '맵' });
-    const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) take(file.files[0]); file.value = ''; } }), wipe = h('button.btn', { onclick: () => { turn++; circle = zone = note = null; squad = []; cam.go({ x: .5, y: .5, z: 1 }); solve(); } }, '초기화');
+    const wipe = h('button.btn', { onclick: () => { turn++; circle = zone = note = null; squad = []; cam.go({ x: .5, y: .5, z: 1 }); solve(); } }, '초기화');
     let k = 1; const cam = camera(field, () => { const { w, h: hh } = cam.size(), { x, y, z } = cam.v, s = cam.side() / 1000, by = `translate(${w / 2 - x * s * 1000}px, ${hh / 2 - y * s * 1000}px) scale(${s})`; world.style.transform = by; k = .76 / (s || 1); layer.style.setProperty('--k', k); });
     const side = () => places[map].side, u = (v) => (v / side() * 1000).toFixed(2), pct = (v) => `${Math.round(v * 100)}%`, say = (big, little) => { more.replaceChildren(); out.replaceChildren(h('b', {}, big), h('small', {}, little)); };
     const pin = (p, ...kids) => svg('g', { transform: `translate(${u(p[0])} ${u(p[1])})` }, svg('g', { class: 'fix' }, ...kids));
@@ -469,14 +485,10 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     };
     field.onpointerup = () => { drag = null; field.classList.remove('grab'); };
     field.onpointercancel = () => { drag = null; field.classList.remove('grab'); }; field.onpointerleave = () => { tip.hidden = true; };
-    const paste = (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); take(f); } else say('클립보드에 이미지 없음', '게임 지도를 연 화면을 캡처'); };
-    // 버튼은 클립보드를 직접 읽는다. 앱은 1.3.8부터 허락하고, 그 전 앱에서는 단축키를 알린다
-    const keys = matchMedia('(pointer: coarse)').matches ? '' : /Mac/.test(navigator.platform) ? '⌘V' : 'Ctrl+V';
-    const read = async () => { let l; try { l = await navigator.clipboard.read(); } catch (e) { console.warn(e); return say(keys ? `${keys}로 붙여넣기` : '캡처 열기로 선택', '클립보드 읽기 권한 없음'); } for (const x of l) { const type = x.types.find((v) => v.startsWith('image/')); if (type) return take(await x.getType(type)); } say('클립보드에 이미지 없음', '게임 지도를 연 화면을 캡처'); };
-    addEventListener('paste', paste); at.classList.add('landing');
-    at.append(field, maps, h('.controls', {}, h('div', {}, out, more), sets, crowd, h('.acts', {}, h('button.go-draw', { onclick: read }, '캡처 붙여넣기', keys && h('kbd', {}, keys)), h('button.btn', { onclick: () => file.click() }, '캡처 열기'), wipe, file)));
+    const clip = pasting(take, say); at.classList.add('landing');
+    at.append(field, maps, h('.controls', {}, h('div', {}, out, more), sets, crowd, h('.acts', {}, clip.button, clip.open, wipe)));
     people(left); draw(); cam.watch(); land();
-    return () => { turn++; cam.end(); removeEventListener('paste', paste); };
+    return () => { turn++; cam.end(); clip.end(); };
   }
   function landing(at) {
     let map = names()[0] ?? '에란겔', line = null, goal = null, hold = null, turn = 0, pick = null, ways = null, pins = [], icons = [], tier = box('myTier', null)?.tier; const ground = {};
@@ -741,5 +753,5 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     });
     return () => { cam.end(); removeEventListener('keydown', key); };
   }
-  return { guns, home, link, guild, login: () => linking(), finish, start, has: (m) => Object.hasOwn(APPS, m) || names().includes(m) };
+  return { guns, home, link, guild, login: (redo) => linking(undefined, redo), finish, start, has: (m) => Object.hasOwn(APPS, m) || names().includes(m) };
 }

@@ -40,7 +40,7 @@ export function packer(match) {
   }
   const str = (v) => { v ??= ''; if (!sno.has(v)) { sno.set(v, strings.length); strings.push(v); } return sno.get(v); };
   const who = (c) => no.get(c?.accountId) ?? -1; // -1: 자기장 등 사람이 아님
-  const out = { zones: [], phases: [], shots: [], dmg: [], knocks: [], kills: [], revives: [], throws: [], uses: [], items: [], wears: [], rides: [], drops: [], armor: [], cars: [] };
+  const out = { zones: [], phases: [], shots: [], dmg: [], knocks: [], kills: [], revives: [], throws: [], uses: [], items: [], wears: [], rides: [], drops: [], armor: [], cars: [], ammo: [] };
   let start = null;
   // 던진 것이 터진 자리는 기록에 없다. 그걸로 다친 사람·차의 자리(피해가 클수록 가까움)로 어림잡아 throws 줄 끝에 [터진 때, x, y, 끝난 때]를 붙인다
   const fired = new Map(), hurt = new Map(); // 쏜 기록과 맞은 기록은 번호(attackId)가 같다. 어느 쪽이 먼저 적힐지 몰라 둘 다 모아 finish에서 잇는다
@@ -65,13 +65,13 @@ export function packer(match) {
     return i;
   };
   // 상자·트렁크·보급에서 주우면 같은 일이 두 종류로 한 번씩 적힌다. 하나만 센다
-  const picked = new Map();
-  const item = (type, row, box) => { // row: [때, 사람, 물건, 개수], 다른 팀 상자에서 꺼냈으면 끝에 1
+  const shelves = new Map(), belts = new Map();
+  const item = (type, row, box, to = out.items, picked = shelves) => { // row: [때, 사람, 물건, 개수], 다른 팀 상자에서 꺼냈으면 끝에 1
     const k = row.slice(1).map(Math.abs).join(), p = picked.get(k);
     if (box) row.push(1);
     if (p && row[0] - p[0] <= 3 && p[1] !== type && (p[1] === 'LogItemPickup' || type === 'LogItemPickup')) { picked.delete(k); if (box) p[2][4] = 1; return; }
     if (PICK[type] > 0) picked.set(k, [row[0], type, row]);
-    out.items.push(row);
+    to.push(row);
   };
   const take = (part) => {
     const type = part.slice(0, part.indexOf('"'));
@@ -99,13 +99,14 @@ export function packer(match) {
     else if (type === 'LogVehicleRide' || type === 'LogVehicleLeave') out.rides.push([t, c, str(e.vehicle.vehicleId), e.seatIndex, type === 'LogVehicleRide' ? 1 : 0]);
     else if (type === 'LogVehicleDestroy' || type === 'LogWheelDestroy') out.cars.push([t, k, str(e.vehicle.vehicleId), Math.round(e.vehicle.location.x / 100), Math.round(e.vehicle.location.y / 100), type === 'LogWheelDestroy' ? 0 : 1]);
     else if (type === 'LogItemUse') { if (KEEP.test(id) && !id.startsWith('Item_Back')) out.uses.push([t, c, str(id)]); }
-    else if (PICK[type]) { const box = type === 'LogItemPickupFromLootBox' && e.ownerTeamId !== e.character?.teamId; if ((KEEP.test(id) || (box && AMMO.test(id))) && !SKIP.test(id)) item(type, [t, c, str(id), PICK[type] * e.item.stackCount], box); }
+    else if (PICK[type]) { const box = type === 'LogItemPickupFromLootBox' && e.ownerTeamId !== e.character?.teamId; if ((KEEP.test(id) || (box && AMMO.test(id))) && !SKIP.test(id)) item(type, [t, c, str(id), PICK[type] * e.item.stackCount], box); if (AMMO.test(id)) item(type, [t, c, str(id), PICK[type] * e.item.stackCount], false, out.ammo, belts); }
     else if (type === 'LogItemEquip' || type === 'LogItemUnequip') { if (/^Item_(Weapon|Head|Armor|Back)_/.test(id) && !SKIP.test(id)) out.wears.push([t, c, str(id), type === 'LogItemEquip' ? 1 : 0]); }
     else if (type === 'LogItemAttach' || type === 'LogItemDetach') out.wears.push([t, c, str(e.childItem.itemId), type === 'LogItemAttach' ? 3 : 2, str(e.parentItem.itemId)]);
     else if (type === 'LogParachuteLanding') out.rides.push([t, c, str('parachute'), 0, 0]);
   };
   // 앞 값과의 차이로 적어 크기를 줄인다(review.js의 unpack이 되돌린다)
   const flat = (rows, n) => rows.flatMap((r, i) => r.map((v, k) => (k < n && i ? v - rows[i - 1][k] : v)));
+  // ammo: 주운 탄과 버린 탄 [때, 사람, 탄, 개수]. 2026-12-23 전에 받은 묶음에는 없다. 나와 고티어 비교에만 쓰는 값이라 PACK은 올리지 않는다
   // aimed: shots 줄 끝에 그 탄에 맞은 사람이 붙은 묶음. 2026-12-23 전에 받은 것에는 없다. 연사 명중률만 쓰는 값이라 PACK은 올리지 않는다
   const finish = () => { for (const [row, s] of spots) row.splice(3, 4, s.t, Math.round(s.x / s.n / 100), Math.round(s.y / s.n / 100), s.end); for (const [key, row] of fired) if (hurt.has(key)) row.push(hurt.get(key)); return { v: PACK, aimed: 1, id: match.data.id, map: a.mapName, at: start ?? Date.parse(a.createdAt), mode: a.gameMode, type: a.isCustomMatch ? 'custom' : a.matchType, dur: a.duration, players, tracks: tracks.map((x) => flat(x, 4)),
     ...Object.fromEntries(Object.entries(out).map(([k, rows]) => [k, rows.map((r, i) => [i ? r[0] - rows[i - 1][0] : r[0], ...r.slice(1)])])), strings, names: strings.map((x) => (x ? label(x) : '')) }; };

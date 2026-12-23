@@ -2,7 +2,7 @@
 // row:<판>:<계정> 목록 한 줄 · pack:<판> 상세 전적(gzip) · <종류>:<판>:<계정> digest가 남긴 계산 결과
 import { Match } from './review.js';
 
-// shortcut: 한 번 연 판은 지우지 않는다(판당 약 0.15MB). 수천 판을 여는 사람이 생기면 오래된 것부터 지우되 즐겨찾기한 매치(find.js의 saved)는 남긴다
+// 한 번 연 판은 저절로 지우지 않는다(판당 약 0.15MB). 사람이 설정에서 오래된 것을 지운다(packs, drop)
 const db = new Promise((ok, no) => { const r = indexedDB.open('bokgi', 1); r.onupgradeneeded = () => r.result.createObjectStore('kept'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const kept = async (mode, fn) => { const r = fn((await db).transaction('kept', mode).objectStore('kept')); return new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); };
 // 저장소를 못 써도 화면은 나온다
@@ -41,6 +41,15 @@ export async function digest(kind, v, account, ids, make, { signal, ready, step 
   }
   return out;
 }
+
+// 상세 전적마다 { id, size: 바이트, at: 매치를 한 때(목록 한 줄이 없으면 모름) }
+export async function packs() {
+  const get = (k) => kept('readonly', (s) => s.get(k)), at = new Map(), ids = await all('pack');
+  await Promise.all((await all('row')).map(async (k) => { const r = await get(`row:${k}`); if (r?.at) at.set(k.split(':')[0], r.at); }));
+  return Promise.all(ids.map(async (id) => ({ id, size: (await get(`pack:${id}`))?.size ?? 0, at: at.get(id) })));
+}
+// 상세 전적만 지운다. 목록 한 줄은 작아서 남긴다
+export async function drop(ids) { const t = (await db).transaction('kept', 'readwrite'), s = t.objectStore('kept'); for (const id of ids) s.delete(`pack:${id}`); return new Promise((ok, no) => { t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error); }); }
 
 // 백업 파일: MAGIC · 목록 크기(uint32) · 목록(gzip JSON) · 상세 전적들을 이어 붙인 것. 상세 전적은 한 판씩만 읽어 수백 MB여도 메모리를 쓰지 않는다
 // 목록: { v, rows: { '<판>:<계정>': 목록 한 줄 }, packs: [[판, 크기]], ...more }. digest가 남긴 것은 다시 계산할 수 있어 뺀다

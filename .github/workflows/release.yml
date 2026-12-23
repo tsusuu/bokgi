@@ -14,18 +14,29 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: gh release download "$TAG" --pattern '*.exe' --dir dist
-      - name: 설치하고 바로가기·파일 연결 확인
+      # 앞 버전을 깔아 둔 PC처럼 만든 뒤, 앱이 스스로 업데이트할 때와 같은 인자로 새 버전을 깐다
+      - name: 앞 버전 위에 설치하고 바로가기·파일 연결 확인
         shell: pwsh
         run: |
-          Start-Process (Get-Item dist/*.exe) -ArgumentList '/S' -Wait
+          $old = gh release list --exclude-drafts --json tagName -q '.[].tagName' | Where-Object { $_ -ne $env:TAG } | Select-Object -First 1
+          if ($old) {
+            gh release download $old --pattern '*.exe' --dir old
+            Start-Process (Get-Item old/*.exe) -ArgumentList '/S' -Wait
+          }
+          Start-Process (Get-Item dist/*.exe) -ArgumentList '--updated', '/S' -Wait
+          $links = @(Get-ChildItem "$env:APPDATA/Microsoft/Windows/Start Menu/Programs", "$env:USERPROFILE/Desktop" -Filter *.lnk | Where-Object { (New-Object -ComObject WScript.Shell).CreateShortcut($_.FullName).TargetPath -like '*bokgi.exe' })
+          if ($links.Count -ne 2) { throw "shortcuts: $($links.FullName)" }
           $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter bokgi.exe | Select-Object -First 1
           if (-not $exe) { throw '설치되지 않음' }
           "EXE=$($exe.FullName)" >> $env:GITHUB_ENV
-          $name = -join [char[]](0xBC30, 0xADF8, 0x20, 0xBCF5, 0xAE30)
+          $name = 'Pluno'
           if (-not (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/$name.lnk")) { throw 'no shortcut' }
           $class = (Get-ItemProperty 'HKCU:/Software/Classes/.bokgi').'(default)'
           $open = (Get-ItemProperty "HKCU:/Software/Classes/$class/shell/open/command").'(default)'
           if ($open -notlike '*bokgi.exe*%1*') { throw "association: $open" }
+          # 기록이 든 폴더는 이름이 바뀌어도 그대로여야 한다
+          Start-Process $exe.FullName; Start-Sleep 15; Stop-Process -Name bokgi -Force
+          if (-not (Test-Path "$env:APPDATA/Bokgi/Local State") -or (Test-Path "$env:APPDATA/$name")) { throw 'data folder moved' }
       - run: npm run smoke -- "$EXE"
       - if: always()
         uses: actions/upload-artifact@v4

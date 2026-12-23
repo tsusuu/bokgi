@@ -1,7 +1,7 @@
 // 전적에 태그를 달고 봇이 경쟁전 판을 계속 받을 프로게이머와 스트리머. 공개된 페이지에 배그 닉네임이 적혀 있고 그 계정이 있는 것을 확인한 사람만 넣는다
 // 대회 서버의 닉네임과 똑같은 라이브 서버 계정은 남의 것일 때가 많다(2026-12-23에 여럿 뺐다). 본인이 라이브 서버에서 쓰는 계정이라는 근거가 있을 때만 넣고, 밝히지 않은 계정은 찾아내도 넣지 않는다
 // from이 다시보기나 영상이면 그 화면(오른쪽 아래나 팀원 목록)에 나온 닉네임이다. 다른 나라 프로는 PGC 2026에 나온 팀 위주
-// 닉네임은 바뀔 수 있어 계정 번호(id)로 맞춘다. 고친 뒤에는 봇과 웹을 모두 배포한다. team은 2026년 PWS 기록의 팀
+// 닉네임은 바뀔 수 있어 계정 번호(id)로 맞춘다. 고친 뒤에는 봇과 웹을 모두 배포한다. 관리자 패널에서 고친 사람은 패널의 값이 이긴다(src/pros.js). team은 2026년 PWS 기록의 팀
 // { id: 'account.…', name: 배그 닉네임, who: 활동 이름, kind: 'pro' | 'stream' | 'both', team: 소속 팀(없으면 ''), live: 스트리머가 지금 주로 방송하는 곳 'soop' | 'chzzk' | 'twitch' | 'youtube'(모르면 ''. 프로에게는 없음), from: 확인한 곳 }
 export default [
   { id: 'account.646d486438ed4ad78c1ca43d478abc3e', name: 'CR_Glaz', who: 'Glaz', kind: 'both', team: 'Crazy Raccoon', live: 'soop', from: 'https://namu.wiki/w/2026%20PUBG%20WEEKLY%20SERIES:%20Phase%202/%EA%B7%B8%EB%9E%9C%EB%93%9C%20%ED%8C%8C%EC%9D%B4%EB%84%90' },

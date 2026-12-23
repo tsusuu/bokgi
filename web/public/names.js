@@ -1,3 +1,5 @@
+// 앱 이름. HTML 제목·안내 글과 desktop/package.json에는 따로 적혀 있다
+export const NAME = 'Pluno';
 // 배그 기록의 총·소모품 이름. 봇과 화면이 같이 쓴다
 export const WEAPONS = { AK47: 'AKM', HK416: 'M416', BerylM762: '베릴', FNFal: 'SLR', Berreta686: 'S686', Winchester: 'S1897', Saiga12: 'S12K', OriginS12: 'O12', Dragunov: '드라구노프', Crossbow_1: '석궁', G36C: 'G36C', Mosin: '모신나강', UZI: 'UZI', Vector: '벡터', Thompson: '토미건', BizonPP19: '비존', QBZ95: 'QBZ', QBU88: 'QBU', L6: '링스', FAMASG2: 'FAMAS', FamasG2: 'FAMAS' };
 // 소모품(회복·부스트·투척). '미사용 소모품'은 여기 있는 것만 센다

@@ -9,12 +9,23 @@ import { WHYS } from './deaths.js';
 import { BETTER, GAMES, bar, fair, good, outlook, rivals, terrain, winAt } from './odds.js';
 import { thinker } from './heat.js';
 import { card, summary } from './card.js';
+import { NAME } from './names.js';
 import PROS from './pros.js';
 import { meta } from './meta.js';
+import { SITE, arrive, leave } from './move.js';
+
+// 예전 주소로 들어왔으면 새 주소로 넘어간다. 화면이 기록(localStorage)을 읽기 전에 해야 한다
+const away = leave(location, localStorage); if (away) { location.replace(away); await new Promise(() => {}); }
+const came = arrive(location.hash, localStorage); if (came !== null) history.replaceState(null, '', came || '/');
 
 const app = document.getElementById('app'), MODES = { squad: '스쿼드 TPP', 'squad-fpp': '스쿼드 FPP', duo: '듀오 TPP', 'duo-fpp': '듀오 FPP', solo: '솔로 TPP', 'solo-fpp': '솔로 FPP' }, TYPES = { competitive: '경쟁전', official: '일반전', custom: '커스텀' };
 // Pro·Streamer 태그. 둘 다인 사람(both)은 Pro만. 여러 계정(한 팀)을 주면 종류와 방송 플랫폼마다 하나씩, Pro가 맨 앞(접힌 팀 줄은 맨 앞 것만)
 const KNOWN = new Map(PROS.map((p) => [p.id, p])), LIVE = { soop: 'SOOP', chzzk: '치지직', twitch: 'Twitch', youtube: 'YouTube' };
+// 스스로 등록한 스트리머(/streamer). 지난번에 받은 명단으로 바로 그리고, 한 시간(실패하면 5분)에 한 번 화면을 옮길 때 새로 받아 다음 화면부터 쓴다
+const know = (l) => { for (const [id, p] of KNOWN) if (p.self) KNOWN.delete(id); for (const p of l) if (!KNOWN.has(p.id)) KNOWN.set(p.id, { ...p, kind: 'stream', team: '', self: true }); };
+try { know(JSON.parse(localStorage.streamers ?? '[]')); } catch { localStorage.removeItem('streamers'); }
+let asked = 0;
+const enrolled = async () => { if (Date.now() - asked < 3600_000) return; asked = Date.now(); const r = await (FIND ? FIND.streamers() : api('streamers')).catch(() => null); if (!r?.streamers) return void (asked -= 3300_000); localStorage.streamers = JSON.stringify(r.streamers); know(r.streamers); };
 const tags = (...ids) => {
   const l = ids.map((a) => KNOWN.get(a)).filter(Boolean), tag = (css, text, who, ...more) => who.length > 0 && h(`mark${css}`, { title: who.map((p) => [p.who, p.team, ...more].filter(Boolean).join(' · ')).join(', ') }, text), stream = l.filter((p) => p.kind === 'stream');
   return [tag('.pro', 'Pro', l.filter((p) => p.kind !== 'stream')), ...[...Object.keys(LIVE), ''].map((k) => tag(k && `.${k}`, 'Streamer', stream.filter((p) => (p.live ?? '') === k), LIVE[k]))];
@@ -107,7 +118,7 @@ const blank = (close) => { let on = false; return { onpointerdown: (e) => { on =
 const toast = (...kids) => { document.querySelector('.toast')?.remove(); const el = h('.toast', { role: 'status' }, kids); document.body.append(el); setTimeout(() => el.remove(), kids.length > 1 ? 9000 : 2600); }; // 문의 링크가 있으면 누를 시간을 준다
 // PC 앱(desktop/)에서는 서버 대신 내려받은 판 파일을 쓴다. 앱을 그냥 켰으면 null
 const DESK = globalThis.desktop, SAVED = await DESK?.saved(), FIND = DESK?.online && !SAVED ? await import('./find.js') : null; // FIND: 앱에서 닉네임으로 찾은 판
-const SITE = 'https://pubg-review.devsworker.workers.dev', page = (path, text, cls = 'a') => h(cls, { href: `${DESK ? SITE : ''}/${path}`, target: '_blank', rel: 'noreferrer' }, text);
+const page = (path, text, cls = 'a') => h(cls, { href: `${DESK ? SITE : ''}/${path}`, target: '_blank', rel: 'noreferrer' }, text);
 // 실패 안내: 글, 오류 코드, 문의 링크. r: 서버의 답이나 예외. 서버가 준 코드(B-, W-)가 없으면 앱에서 난 실패라 n으로 A 코드를 만든다(번호는 README)
 const trouble = (text, n, r) => { const code = /^[BW]-/.test(r?.code) ? r.code : `A-${n}${r?.failed > 1 ? `-${r.failed}` : ''}`; return [`${text} `, h('small', {}, `오류 코드 ${code}`), ' ', page(`contact#${code}`, '문의하기')]; };
 async function api(path, opt) {
@@ -142,8 +153,9 @@ const FULL_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌃⌘F' : 'F11';
 // 리플레이를 열 때의 기본값. 설정창에서 바꾸고 이 브라우저·앱에만 남는다
 const RATES = [1, 2, 4, 8, 16], LAYERS = [['name', '이름'], ['trail', '동선'], ['route', '전체 경로'], ['shot', '사격'], ['nade', '투척'], ['dead', '사망'], ['win', '승리 확률']];
 const SHOW = { name: true, trail: true, route: false, shot: true, nade: true, dead: false, win: false };
-const pref = () => { try { return JSON.parse(localStorage.pref ?? '{}'); } catch { return {}; } };
+const pref = () => { try { return JSON.parse(localStorage.pref ?? '{}') ?? {}; } catch { return {}; } };
 const setPref = (k, v) => { localStorage.pref = JSON.stringify({ ...pref(), [k]: v }); };
+const STEPS = [3, 5, 10], stepOf = () => (STEPS.includes(pref().step) ? pref().step : 5); // 다시보기에서 ←→로 옮기는 초
 const startRate = () => (RATES.includes(pref().rate) ? pref().rate : 4), startShow = () => ({ ...SHOW, ...pref().show });
 // 재생 프레임. 수직동기화는 모니터가 새로 그릴 때마다, 제한은 고른 장수까지만 그린다. wait: 한 장 뒤 다음 장까지 기다릴 시간(ms)
 const capOf = () => Math.max(10, Math.min(1000, Number(pref().cap) || 30));
@@ -214,10 +226,24 @@ function backups(box) {
     finally { btn.textContent = text; for (const o of both) o.disabled = false; }
   };
   const hurt = (r) => (r.bad ? `, 손상된 ${r.bad}개 제외` : ''), day = () => new Date().toLocaleDateString('sv');
-  const save = h('button.quiet', { onclick: () => run(save, '저장', '백업 실패', async (step) => { const r = await FIND.backup(step); give(r.file, `배그 복기 백업 ${day()}.bokgi-backup`); return `매치 ${r.count}개 백업${hurt(r)}`; })() }, '저장');
+  const save = h('button.quiet', { onclick: () => run(save, '저장', '백업 실패', async (step) => { const r = await FIND.backup(step); give(r.file, `${NAME} 백업 ${day()}.bokgi-backup`); return `매치 ${r.count}개 백업${hurt(r)}`; })() }, '저장');
   const open = h('button.quiet', { onclick: () => h('input', { type: 'file', accept: '.bokgi-backup', onchange: (e) => e.target.files[0] && load(e.target.files[0]) }).click() }, '불러오기');
   const load = run(open, '불러오기', '불러오기 실패', async (step, file) => { const r = await FIND.restore(file, step); if (r.error) return r.error; if (!view) route(); return r.count || r.bad ? `매치 ${r.count}개 불러옴${hurt(r)}` : '매치는 이미 모두 있음'; });
   return [save, open];
+}
+// 쌓인 상세 전적의 용량을 보여 주고 오래된 것을 지운다. 배그는 14일이 지난 매치를 다시 주지 않아, 지우기 전에 개수와 용량을 보여 주고 확인받는다
+function storage(box) {
+  let list = [], old = [];
+  const size = (l) => { const mb = l.reduce((a, g) => a + g.size, 0) / 1e6; return `${mb.toFixed(mb < 10 ? 1 : 0)}MB`; }, count = (l) => `매치 ${l.length.toLocaleString()}개, ${size(l)}`;
+  const out = h('span.dim', {}, '확인 중'), days = h('select.guild', { 'aria-label': '지울 매치', disabled: true, onchange: () => draw() }, [[30, '30일 지난 매치'], [90, '90일 지난 매치'], [365, '1년 지난 매치']].map(([v, text]) => h('option', { value: v, selected: v === 90 }, text)));
+  const btn = h('button.btn', { disabled: true, onclick: () => { sure.hidden = false; no.focus(); } }, '지우기'), no = h('button.btn', { onclick: () => { sure.hidden = true; btn.focus(); } }, '취소'), what = h('span');
+  const yes = h('button.btn', { onclick: async () => {
+    yes.disabled = no.disabled = true;
+    try { await FIND.erase(old); box().close(); toast(`${count(old)} 지움`); if (!view) route(); } catch (e) { console.error(e); box().close(); toast(...trouble('지우지 못함', 18, e)); }
+  } }, '지우기'), sure = h('.set.sure', { hidden: true, role: 'group', 'aria-label': '지우기 확인' }, what, no, yes);
+  const draw = () => { sure.hidden = true; old = FIND.older(list, Number(days.value)); out.textContent = count(list); btn.disabled = !old.length; btn.textContent = old.length ? '지우기' : '없음'; what.textContent = `${count(old)}를 지움. 백업이 없으면 되돌릴 수 없음`; };
+  const load = async () => { list = await FIND.packs(); days.disabled = false; draw(); };
+  return { rows: [h('.set', {}, h('span', {}, '저장 공간'), out), h('.set', {}, h('span', {}, '오래된 매치'), days, btn), sure], load: () => load().catch((e) => { console.error(e); out.textContent = '확인 실패'; }) };
 }
 const MARK = "PUBG, PLAYERUNKNOWN'S BATTLEGROUNDS and all related logos are trademarks of PUBG Corporation or its affiliates."; // 배그 API 약관이 정한 문구
 function settings() {
@@ -233,19 +259,35 @@ function settings() {
   const toggles = h('.toggles', { role: 'group', 'aria-label': '리플레이를 열 때 켜 둘 표시' }, LAYERS.map(([k, text]) => h('button', { 'aria-pressed': startShow()[k], onclick: (e) => { setPref('show', { ...startShow(), [k]: !startShow()[k] }); e.currentTarget.setAttribute('aria-pressed', startShow()[k]); layer(); } }, text)));
   const line = (text, ...kids) => h('.set', {}, h('span', {}, text), kids);
   // 재생 프레임: 제한은 모니터 주사율까지
-  const cap = h('input', { type: 'range', id: 'cap', 'aria-label': '프레임 제한', min: 10, max: 60, oninput: () => { setPref('cap', Number(cap.value)); setFps(); frames(); } }), many = h('output', { for: 'cap' }), frames = () => { cap.disabled = !!pref().vsync; cap.value = pref().vsync ? cap.max : capOf(); many.textContent = cap.value; };
-  hertz().then((v) => { cap.max = v; frames(); });
-  const box = h('dialog.settings', { 'aria-label': '설정', onclose: () => box.remove(), ...blank(() => box.close()) }, h('div', {}, h('.demo', {}, map, h('button.x', { 'aria-label': '닫기', onclick: () => box.close() }, '×'), toggles),
-    line('재생 속도', seg('처음 재생 속도', RATES.map((r) => [r, `${r}배`]), startRate(), (r) => { setPref('rate', r); pace(r); })),
-    line('재생 프레임', seg('재생 프레임', [[true, '수직동기화'], [false, '프레임 제한']], !!pref().vsync, (v) => { setPref('vsync', v); setFps(); frames(); })), line('초당 프레임', cap, many),
-    line('UI 배율', bar, out, h('button.quiet', { onclick: () => { setUi(1); show(); } }, '기본값')), line('전체화면', h('kbd', {}, FULL_KEY)),
-    DESK && line('디스코드 봇', addBot('', '봇 추가')),
-    FIND?.linked()?.guilds?.length > 1 && line('작동할 서버', h('select.guild', { 'aria-label': '작동할 서버', onchange: (e) => TOOLS.guild(e.target.value) }, FIND.linked().guilds.map((g) => h('option', { value: g.id, selected: g.id === FIND.linked().guild }, g.name)))),
-    FIND && line('기록 백업', backups(() => box)),
-    FIND?.names().length > 0 && line('최근 검색·매치', h('button.quiet', { onclick: (e) => { FIND.forget(); e.currentTarget.parentNode.remove(); if (location.hash.length < 2) finder(); } }, '지우기')),
-    DESK && [line(['버전 ', ver], DESK.update ? up : h('span', {}, '앱을 다시 켜면 업데이트')), DESK.update && load],
-    line('문의·버그 신고', page('contact', '문의하기', 'a.btn')),
-    h('.legal', {}, page('privacy', '개인정보 처리방침'), page('terms', '이용 안내')), h('p.mark', {}, MARK)));
+  const cap = h('input', { type: 'range', id: 'cap', 'aria-label': '프레임 제한', min: 10, max: 60, oninput: () => limit(cap.value) }), frames = () => { cap.disabled = many.disabled = !!pref().vsync; cap.value = pref().vsync ? cap.max : capOf(); many.value = cap.value; };
+  const limit = (v) => { setPref('cap', Math.round(Math.max(cap.min, Math.min(cap.max, v)))); setFps(); frames(); };
+  const many = h('input.num', { type: 'number', 'aria-label': '초당 프레임 직접 입력', min: 10, max: 60, onfocus: () => many.select(), onchange: () => (many.value ? limit(many.value) : frames()) }); // 다 쓰고 Enter를 누르거나 칸을 벗어날 때 저장
+  hertz().then((v) => { cap.max = many.max = v; frames(); });
+  const keys = (text, ...list) => line(text, h('span.keys', {}, list.map((k) => h('kbd', {}, k)))); // 키를 바꾸면 Replay의 key()와 함께 고친다
+  // 컴퓨터를 켤 때 앱 실행. 이 기능이 있는 앱에서만 줄이 나오고, 컴퓨터가 막으면 실제 상태로 되돌린다
+  const boot = DESK?.boot && h('.set', { hidden: true }), booted = (on, text = '컴퓨터를 켤 때 실행') => { if (typeof on !== 'boolean') return; boot.hidden = false; boot.replaceChildren(h('span', {}, text), seg('컴퓨터를 켤 때 실행', [[false, '끔'], [true, '켬']], on, (v) => DESK.boot(v).catch(() => !v).then((now) => { if (now !== v) booted(!v, '자동 실행 변경 실패'); }))); };
+  if (boot) DESK.boot().then(booted, () => {});
+  const part = (name, ...rows) => rows.some(Boolean) && h('section', {}, name && h('h3', {}, name), rows);
+  // 탭마다 묶음으로 나눈다. 높이는 가장 긴 탭에 맞춰 두어 탭을 바꿔도 창이 움직이지 않는다
+  let space = FIND && storage(() => box);
+  const tabs = [
+    ['재생', h('.demo', {}, map, toggles), part('', line('재생 속도', seg('처음 재생 속도', RATES.map((r) => [r, `${r}배`]), startRate(), (r) => { setPref('rate', r); pace(r); })),
+      line('재생 프레임', seg('재생 프레임', [[true, '수직동기화'], [false, '프레임 제한']], !!pref().vsync, (v) => { setPref('vsync', v); setFps(); frames(); })), line('초당 프레임', cap, many),
+      line('방향키 이동', seg('방향키 이동 시간', STEPS.map((s) => [s, `${s}초`]), stepOf(), (s) => setPref('step', s))))],
+    ['디스코드·기록', part('디스코드', DESK && line('디스코드 봇', addBot('', '봇 추가'), FIND && h('button.btn', { onclick: () => { box.close(); TOOLS.login(true); } }, '봇 연결')),
+      FIND?.linked()?.guilds?.length > 1 && line('작동할 서버', h('select.guild', { 'aria-label': '작동할 서버', onchange: (e) => TOOLS.guild(e.target.value) }, FIND.linked().guilds.map((g) => h('option', { value: g.id, selected: g.id === FIND.linked().guild }, g.name))))),
+    part('기록', FIND && line('기록 백업', backups(() => box)), space?.rows,
+      FIND?.names().length > 0 && line('최근 검색·매치', h('button.quiet', { onclick: (e) => { FIND.forget(); e.currentTarget.parentNode.remove(); if (location.hash.length < 2) finder(); } }, '지우기')))],
+    ['일반', part('화면', line('UI 배율', bar, out, h('button.quiet', { onclick: () => { setUi(1); show(); } }, '기본값'))),
+      part('앱', boot, DESK && line(['버전 ', ver], DESK.update ? up : h('span', {}, '앱을 다시 켜면 업데이트')), DESK?.update && load),
+      part('도움말', line('스트리머', page('streamer', '본인 등록', 'a.btn')), line('문의·버그 신고', page('contact', '문의하기', 'a.btn')), h('.legal', {}, page('privacy', '개인정보 처리방침'), page('terms', '이용 안내')), h('p.mark', {}, MARK))],
+    ['단축키', part('다시보기', keys('재생·정지', 'Space'), keys('뒤로·앞으로', '←', '→'), keys('30초 뒤로·앞으로', 'Shift ←', 'Shift →'), keys('이전·다음 장면', 'P', 'N'), document.fullscreenEnabled && keys('전체화면', 'F'), keys('영상 싱크 0.1초', '[', ']'), keys('영상 싱크 1초', 'Shift [', 'Shift ]')),
+      part('어디서나', keys('전체화면', FULL_KEY), DESK && keys('파일 열기', FULL_KEY === 'F11' ? 'Ctrl O' : '⌘O'))],
+  ].filter(([, ...kids]) => kids.some(Boolean)).map(([name, ...kids]) => [name, h('div', {}, kids)]);
+  const turn = (name) => { for (const [n, el] of tabs) el.inert = n !== name; if (name === '디스코드·기록' && space) { space.load(); space = null; } }; // 용량은 그 탭을 처음 볼 때만 잰다
+  const box = h('dialog.settings', { 'aria-label': '설정', onclose: () => box.remove(), ...blank(() => box.close()) }, h('div', {},
+    h('header', {}, seg('설정 탭', tabs.map(([n]) => [n, n]), '재생', turn), h('button.x', { 'aria-label': '닫기', onclick: () => box.close() }, '×')), h('.set-tabs', {}, tabs.map(([, el]) => el))));
+  turn('재생');
   layer();
   DESK?.version?.().then((v) => { ver.textContent = v; });
   if (DESK?.install) up.click(); // 1.3.0은 확인할 때마다 창이 떠서 직접 누를 때만
@@ -311,7 +353,7 @@ function searchBox(typed) {
   return form;
 }
 // 첫 화면의 큰 제목이 곧 탭. 고르지 않은 쪽은 흐리다
-const title = (now) => h('nav.heads', { 'aria-label': '화면' }, [['', '배그 복기'], ['tools', '편의기능']].map(([to, text]) => h('a', { href: `#${to}`, 'aria-current': to === now ? 'page' : undefined, draggable: 'false' }, text)));
+const title = (now) => h('nav.heads', { 'aria-label': '화면' }, [['', NAME], ['tools', '편의기능']].map(([to, text]) => h('a', { href: `#${to}`, 'aria-current': to === now ? 'page' : undefined, draggable: 'false' }, text)));
 const carrying = (k) => [k.smoke && `연막 ${k.smoke}개`, k.m79 && 'M79', k.shield && '방패', k.cover && '긴급엄폐'].filter(Boolean).join(', ') || '전술 아이템 없음';
 const corner = () => h('nav.corner', {}, TOOLS.link(), h('a', { href: '#meta' }, '전체 통계'), h('button', { onclick: () => DESK.open() }, '파일 열기'), h('button', { onclick: settings }, '설정'));
 const TOOLS = toolbox({ h, svg, blank, calm, swap, rise, enter: (el, id) => enter(el, id), hub, app, title, nav: corner, join: (a) => globalThis.open(`${SITE}/join?a=${a}`), again: () => route(), seg, find: FIND, trouble, foes: () => foeBox(true), places: Object.fromEntries(Object.values(MAPS).map(([name, side, pic]) => [name, { side, pic }])) });
@@ -342,7 +384,7 @@ function finder(open) {
     if (location.hash.length > 1 && location.hash !== '#p') return;
     app.replaceChildren(hub(corner(),
       h('.home', {}, title(''), seek, h('section.favs', {}, h('header.today', {}, h('h2', {}, '즐겨찾기'), pair), favs), mine, ready.children.length > 0 && h('section', {}, h('h2', {}, '새 매치'), ready), seen.length > 0 && h('section', {}, h('h2', {}, '이어 보기'), cards), saved.length > 0 && h('section', {}, h('header.today', {}, h('h2', {}, '즐겨찾기한 매치', h('small', {}, `${saved.length}개`)), h('button.quiet', { onclick: () => { location.hash = 'saved'; } }, '모두 보기')), stars), foeBox(),
-      !FIND.linked() && h('aside.with-bot', {}, h('p', {}, h('b', {}, '디스코드 봇과 함께 써야 하는 앱입니다'), '봇이 없는 서버라면 설정에서 추가'), h('button.btn.main', { onclick: () => TOOLS.login() }, '디스코드 봇 연결')))));
+      !FIND.linked() && !pref().solo && [h('aside.with-bot', {}, h('p', {}, h('b', {}, '디스코드 봇을 추가해야 사용할 수 있습니다')), addBot('.main', '봇 추가'), h('small', {}, '또는'), h('button.btn', { onclick: () => TOOLS.login() }, '봇 연결')), h('button.solo', { onclick: (e) => { setPref('solo', true); e.currentTarget.previousSibling.remove(); e.currentTarget.remove(); box.focus(); } }, '봇 연결 없이 단독모드로 사용', h('i', { 'aria-hidden': 'true' }, '→'))])));
     box.focus(); scrollTo(0, 0); rise([...favs.children, ...ready.children, ...cards.children, ...stars.children]); sums();
   });
 }
@@ -752,7 +794,7 @@ async function list() {
   shelf.rows = all; shelf.points = Array.isArray(points) ? points : [];
   await swap(() => {
     if (location.hash.length > 1) return;
-    app.replaceChildren(matches(shelf, h('header.topbar', {}, h('h1', {}, '배그 복기', h('small', {}, me.name)), h('a', { href: '#rp' }, '점수 기준표'), h('a', { href: '#mortar' }, '박격포'), h('a', { href: 'https://github.com/tsusuu/bokgi/releases/latest', target: '_blank', rel: 'noreferrer' }, 'PC 앱'), h('button.wide', { onclick: settings }, '설정'), h('button', { onclick: async () => { await api('logout', { method: 'POST' }); gate(); } }, '로그아웃'))));
+    app.replaceChildren(matches(shelf, h('header.topbar', {}, h('h1', {}, NAME, h('small', {}, me.name)), h('a', { href: '#rp' }, '점수 기준표'), h('a', { href: '#mortar' }, '박격포'), h('a', { href: 'https://github.com/tsusuu/bokgi/releases/latest', target: '_blank', rel: 'noreferrer' }, 'PC 앱'), h('button.wide', { onclick: settings }, '설정'), h('button', { onclick: async () => { await api('logout', { method: 'POST' }); gate(); } }, '로그아웃'))));
     scrollTo(0, shelf.y);
   });
 }
@@ -1042,7 +1084,7 @@ class View {
   key(e) {
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
     if (document.querySelector('dialog[open]')) return;
-    const step = e.shiftKey ? 300 : 50;
+    const step = e.shiftKey ? 300 : stepOf() * 10;
     if (e.key === 'f' && document.fullscreenEnabled) return full();
     if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); this.play(!this.playing); }
     else if (e.key === 'ArrowLeft') this.seek(this.t - step); else if (e.key === 'ArrowRight') this.seek(this.t + step);
@@ -1679,7 +1721,7 @@ function mortarPage(map) {
 
 const upper = () => FIND.above(location.hash || '#', fromTools, listHref()); // 지금 화면의 상위 화면
 async function route() {
-  stop(); if (FIND) FIND.entered(location.hash, upper());
+  stop(); if (FIND) { FIND.entered(location.hash, upper()); enrolled(); }
   const [spot, whose, share] = location.hash.slice(1).split('~'), [id, at] = SAVED ? [SAVED.id] : spot.split('@'); // 판@초~계정~share
   if (FIND && id === 'rp') return rpPage().catch((e) => { console.error(e); app.replaceChildren(h('.gate', {}, h('h1', {}, '불러오기 실패'), h('p.dim', {}, trouble('', 8, e)), h('br'), h('a.btn', { href: listHref() }, '매치 목록'))); });
   if (FIND && /^link-[0-9a-f]{32}$/.test(id)) return void TOOLS.finish(id.slice(5));
@@ -1693,10 +1735,10 @@ async function route() {
   if (FIND && id === 'vs') return void versusPage();
   if (FIND && id.startsWith('deaths/')) return void deathPage(decodeURIComponent(id.slice(7)));
   if (FIND) return id === 'p' || !id ? finder() : id.startsWith('p/') ? player(decodeURIComponent(id.slice(2))) : open(id, at === undefined ? undefined : Number(at) * 10, whose);
-  if (DESK && !SAVED) return app.replaceChildren(h('.gate', {}, h('h1', {}, '배그 복기'), h('button.btn.main', { onclick: () => DESK.open() }, '파일 열기')));
+  if (DESK && !SAVED) return app.replaceChildren(h('.gate', {}, h('h1', {}, NAME), h('button.btn.main', { onclick: () => DESK.open() }, '파일 열기')));
   if (id === 'expired') return gate();
   try {
-    me ??= await api('me');
+    me ??= await api('me'); enrolled();
     const back = localStorage.back; localStorage.removeItem('back');
     if (!id && back) return location.replace(back);
     if (share) history.replaceState(null, '', `#${spot}${whose && `~${whose}`}`); // 새로고침하면 다시 묻지 않게

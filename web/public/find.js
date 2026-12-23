@@ -3,8 +3,8 @@ import { packer, info, PACK } from './pack.js';
 import { eachEvent } from './stream.js';
 import { trend, unseen } from './rp.js';
 import { Match, killers } from './review.js';
-import { load, save, unpack, packed, past, digest, zip, dump, restore as unload } from './kept.js';
-export { packed, past, digest };
+import { load, save, unpack, packed, past, digest, zip, dump, restore as unload, packs, drop } from './kept.js';
+export { packed, past, digest, packs };
 import { deaths } from './deaths.js';
 
 const post = async (path, body) => {
@@ -124,6 +124,7 @@ export async function met(list, points = []) {
   return out;
 }
 export const now = () => post('/app/level', { now: 1 }); // 편의기능 자료
+export const streamers = () => post('/app/level', { streamers: 1 }); // 스스로 등록한 스트리머
 export const board = () => post('/app/level', { board: 1 }); // 아시아 경쟁전 상위 500위
 // 디스코드 로그인(오른쪽 위 버튼). 열쇠는 이 앱에만 있고 서버는 해시만 안다. { key, name, pubg }
 export const linked = () => box('link', null);
@@ -301,13 +302,16 @@ export async function lastDeaths(name, on, step) {
   return s;
 }
 
+// 저장 공간 정리(설정). 즐겨찾기한 매치와 언제 했는지 모르는 매치는 남긴다
+export const older = (list, days) => { const keep = new Set(saved().map((g) => g.id)); return list.filter((g) => g.at < Date.now() - days * 86_400_000 && !keep.has(g.id)); };
+export async function erase(list) { const ids = new Set(list.map((g) => g.id)); await drop(ids); localStorage.opened = JSON.stringify(opened().filter((g) => !ids.has(g.id))); } // 이어 보기에서도 뺀다
 // 기록 백업(설정). 넣을 것만 고른다: 로그인 열쇠(link, linking)와 화면 설정은 넣지 않고, 불러올 때도 여기 있는 것만 받는다
 const FILM = /^(tube|film):[\w-]{1,64}/, NAME = /^[\w-]{2,30}$/;
-export const backup = async (step) => dump({ found: names(), stars: stars(), saved: saved(), tools: box('tools', []), toolsRest: box('toolsRest', []), season: box('season', {}), films: Object.fromEntries(Object.entries({ ...localStorage }).filter(([k]) => FILM.test(k))), foes: await foeBook(), aim: localStorage.aim }, step, front);
+export const backup = async (step) => dump({ found: names(), stars: stars(), saved: saved(), tools: box('tools', []), toolsRest: box('toolsRest', []), season: box('season', {}), films: Object.fromEntries(Object.entries({ ...localStorage }).filter(([k]) => FILM.test(k))), foes: await foeBook(), aim: localStorage.aim, guess: box('guess', null) }, step, front);
 // 이 PC에 있는 것이 먼저고, 없는 것만 더한다
 export async function restore(file, step) {
   const r = await unload(file, step, front); if (r.error) return r;
-  const { found: names2 = [], stars: stars2 = [], saved: kept2 = [], tools = [], toolsRest = [], season: s2 = {}, films = {}, foes = {}, aim } = r.more, join = (a, b) => [...new Set([...a, ...b.filter((n) => NAME.test(n))])];
+  const { found: names2 = [], stars: stars2 = [], saved: kept2 = [], tools = [], toolsRest = [], season: s2 = {}, films = {}, foes = {}, aim, guess } = r.more, join = (a, b) => [...new Set([...a, ...b.filter((n) => NAME.test(n))])];
   localStorage.stars = JSON.stringify(join(stars(), stars2)); localStorage.found = JSON.stringify(join(names(), names2).slice(0, 8)); localStorage.tools = JSON.stringify(join(box('tools', []), tools)); localStorage.toolsRest = JSON.stringify(join(box('toolsRest', []), toolsRest));
   localStorage.saved = JSON.stringify([...saved(), ...kept2.filter((g) => /^[\w-]{1,64}$/.test(g?.id) && !saved().some((x) => x.id === g.id))]);
   const s = box('season', {});
@@ -315,6 +319,7 @@ export async function restore(file, step) {
   localStorage.season = JSON.stringify(s);
   for (const [k, v] of Object.entries(films)) if (FILM.test(k) && localStorage.getItem(k) === null) localStorage.setItem(k, v);
   if (!localStorage.aim && Number.isInteger(Number(aim)) && aim >= 1000 && aim <= 9999) localStorage.aim = aim; // 목표 점수
+  if (!localStorage.guess && [guess?.n, guess?.me, guess?.app].every((v) => Number.isInteger(v) && v >= 0)) localStorage.guess = JSON.stringify({ n: guess.n, me: guess.me, app: guess.app }); // 자기장 맞히기
   const b = await foeBook(); b.seen = { ...foes.seen, ...b.seen };
   for (const [a, f] of Object.entries(foes.list ?? {})) b.list[a] = b.list[a] ? { ...f, ...b.list[a], who: [...new Set([...b.list[a].who, ...f.who])] } : f;
   polled = 0; await save('foes', b);

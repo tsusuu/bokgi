@@ -31,6 +31,7 @@ export class Match {
     [this.mapName, this.size, this.mapFile] = MAPS[p.map] ?? [p.map, 8160, null];
     const back = (rows) => { let t = 0; return rows.map(([d, ...r]) => [t += d, ...r]); };
     for (const k of ['zones', 'phases', 'shots', 'dmg', 'knocks', 'kills', 'revives', 'throws', 'uses', 'items', 'wears', 'rides', 'drops', 'armor', 'cars']) { this[k] = back(p[k]); yield; }
+    this.rounds = p.ammo ? back(p.ammo) : null; // 주운 탄. 예전 묶음에는 없다
     const each = function* (l, f) { const out = []; for (const [i, x] of l.entries()) { out.push(f(x, i)); yield; } return out; };
     this.tracks = yield* each(p.tracks, (f) => { const l = []; let a = [0, 0, 0, 0]; for (let i = 0; i < f.length; i += 6) { a = a.map((v, k) => v + f[i + k]); l.push({ t: a[0], x: a[1], y: a[2], z: a[3], hp: f[i + 4], st: f[i + 5] }); } return l; });
     this.end = Math.max(p.dur * 10, this.kills.at(-1)?.[0] ?? 0);

@@ -1,4 +1,4 @@
-# 배그 복기
+# 플루노(Pluno)
 
 스팀 배그 닉네임으로 최근 14일 판을 찾아 지도에서 다시 보는 앱. 상세 전적 파일(`.bokgi`)도 열 수 있음. [최신 버전 받기](https://github.com/tsusuu/bokgi/releases/latest)
 

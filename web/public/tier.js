@@ -15,7 +15,7 @@ export const tierOf = ([, e, sd], cuts = CUTS) => { const v = Math.sign(e) * Mat
 export const fair = (p, e) => { const o = p / (1 - p) * Math.exp(e / 1000); return o / (1 + o); };
 // 맵(0 전체)과 단계(0 전체, 교전은 장면)의 총들 { ranked: 순위를 매긴 것, few: 표본이 적은 것 }, 좋은 순
 export function table(map, stage, d = DATA) {
-  const base = d.win?.[map][stage] ?? .5, all = d.guns.map((g) => { const c = g.cells[map][stage], win = fair(base, c[1]); return { id: g.id, drop: g.drop ?? DROPS.has(g.id), n: c[0], use: c[3] / 1000, tier: tierOf(c, d.win ? CUTS : DUEL_CUTS), win, up: win - base }; });
+  const base = d.win?.[map][stage] ?? .5, all = d.guns.map((g) => { const c = g.cells[map][stage], win = fair(base, c[1]); return { id: g.id, drop: g.drop ?? DROPS.has(g.id), n: c[0], use: c[3] / 1000, tier: tierOf(c, d.win ? CUTS : DUEL_CUTS), win, up: win - base, move: (c[4] ?? 0) / 1000 }; }); // move: 전주보다 오르내린 정도(learn/tiers.py가 붙인다)
   return { ranked: all.filter((g) => g.n >= LEAST).sort((a, b) => b.up - a.up), few: all.filter((g) => g.n > 0 && g.n < LEAST).sort((a, b) => b.n - a.n) };
 }
 // 한 판에서 내가 자기장이 움직일 때마다 들고 있던 총 { map, won, at: [[단계 번호, [총]]] }. learn/guns.py의 rows와 같은 순간
@@ -86,7 +86,7 @@ export default async function tier(root, { h, seg, icon, mapName, find, front, s
   function draw() {
     const { d, parts, by, unit, title, count } = VIEWS[view], { ranked, few } = table(map, stage, d), my = games ? count(games, map, stage) : new Map(), most = new Set([...my].sort((a, b) => b[1].use - a[1].use).slice(0, 5).map(([id]) => id)), focus = document.activeElement?.dataset?.gun;
     if (![...ranked, ...few].some((g) => g.id === gun)) gun = ranked[0].id;
-    const chip = (g, sure) => h(`button.tiergun${most.has(g.id) ? '.my' : ''}`, { 'data-gun': g.id, 'aria-pressed': g.id === gun, onclick: () => { gun = g.id; draw(); } }, h('span.w', {}, icon({ id: g.id, name: nameOf(g.id) })), h('b', {}, nameOf(g.id), !!g.drop && h('em', {}, '보급')), sure && h('span', {}, pct(g.win), h(`small${tone(g.up)}`, {}, signed(g.up))), h('small', {}, `${num(g.n)}${unit}`));
+    const chip = (g, sure) => h(`button.tiergun${most.has(g.id) ? '.my' : ''}`, { 'data-gun': g.id, 'aria-pressed': g.id === gun, onclick: () => { gun = g.id; draw(); } }, h('span.w', {}, icon({ id: g.id, name: nameOf(g.id) })), sure && g.move !== 0 && h(`span.move${tone(g.move)}`, { role: 'img', 'aria-label': `전주보다 ${pct(Math.abs(g.move))}p ${g.move > 0 ? '상승' : '하락'}` }, `${g.move > 0 ? '▲' : '▼'}${Math.abs(g.move * 100).toFixed(1)}`), h('b', {}, nameOf(g.id), !!g.drop && h('em', {}, '보급')), sure && h('span', {}, pct(g.win), h(`small${tone(g.up)}`, {}, signed(g.up))), h('small', {}, `${num(g.n)}${unit}`));
     body.replaceChildren(
       h('.statbox.tiers', {}, h('h2', {}, title, h('small', {}, d.win ? `평균 ${pct(d.win[map][stage])}` : `${num(d.fights[map][stage])}교전`), games?.length > 0 && h('small.key', {}, '내가 많이 든 총')),
         [...TIERS].map((t) => { const l = ranked.filter((g) => g.tier === t); return l.length > 0 && h('.tierline', {}, badge(t), h('div', {}, l.map((g) => chip(g, true)))); }), few.length > 0 && h('.tierline.few', {}, h('span', {}, '표본 적음'), h('div', {}, few.map((g) => chip(g))))),

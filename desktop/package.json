@@ -1,7 +1,7 @@
 {
   "name": "bokgi",
   "productName": "Bokgi",
-  "version": "1.3.9",
+  "version": "1.3.10",
   "description": "배그 전적 검색과 상세 전적 보기",
   "author": "Devsworker",
   "private": true,
@@ -14,6 +14,7 @@
   },
   "build": {
     "appId": "com.devsworker.bokgi",
+    "productName": "Pluno",
     "files": [
       "main.cjs",
       "preload.cjs",
@@ -38,7 +39,7 @@
     ],
     "protocols": [
       {
-        "name": "배그 복기",
+        "name": "Pluno",
         "schemes": [
           "bokgi"
         ]
@@ -51,6 +52,7 @@
     ],
     "icon": "icon.png",
     "mac": {
+      "executableName": "Bokgi",
       "target": {
         "target": "dmg",
         "arch": "arm64"
@@ -60,8 +62,15 @@
       "artifactName": "bokgi-mac-${version}.${ext}",
       "hardenedRuntime": false,
       "extendInfo": {
-        "CFBundleDisplayName": "배그 복기"
-      }
+        "CFBundleDisplayName": "Bokgi",
+        "LSHasLocalizedDisplayName": true
+      },
+      "extraResources": [
+        {
+          "from": "mac",
+          "to": "."
+        }
+      ]
     },
     "win": {
       "icon": "icon.ico",
@@ -73,8 +82,8 @@
     },
     "nsis": {
       "artifactName": "bokgi-windows-${version}.${ext}",
-      "shortcutName": "배그 복기",
-      "uninstallDisplayName": "배그 복기"
+      "shortcutName": "Pluno",
+      "uninstallDisplayName": "Pluno"
     },
     "toolsets": {
       "nsis": "1.2.1"

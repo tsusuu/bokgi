@@ -14,9 +14,13 @@ async function look(name, port, args, want) {
     for (let i = 0; i < 40 && !want.every((w) => text.includes(w)); i++) { await wait(500); text = (await send('Runtime.evaluate', { expression: 'document.body?.innerText ?? ""' })).result.value; }
     await wait(1500); fs.writeFileSync(`smoke-${name}.png`, Buffer.from((await send('Page.captureScreenshot')).data, 'base64'));
     assert.ok(want.every((w) => text.includes(w)), `${name}: 화면이 다름\n${text}`);
+    if (process.platform === 'win32') { // 컴퓨터를 켤 때 실행. 맥에서는 쓰는 사람의 로그인 항목을 건드리게 되어 하지 않는다
+      const boot = async (on) => (await send('Runtime.evaluate', { expression: `desktop.boot(${on})`, awaitPromise: true })).result.value;
+      assert.deepEqual([await boot(true), await boot(''), await boot(false)], [true, true, false], `${name}: 컴퓨터를 켤 때 실행이 켜지고 꺼지지 않음`);
+    }
     console.log(`✔ ${name}`); ws.close();
   } finally { app.kill(); await wait(1000); }
 }
-await look('home', 9341, [], ['배그 복기', '파일 열기']);
+await look('home', 9341, [], ['Pluno', '파일 열기']);
 await look('match', 9342, [path.resolve('sample.bokgi')], ['에란겔', '타임라인', 'VOD']);
 process.exit();
