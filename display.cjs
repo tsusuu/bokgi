@@ -9,7 +9,7 @@ module.exports = (dir, script, run = spawn) => {
   let trial = null; // 답을 기다리는 동안 그 끝(약속)
   // 한 줄에 답 하나. 첫 답과 끝을 따로 기다린다
   function ask(...args) {
-    const p = run(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, ...args.map(String)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = run(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, ...args.map(String)], { windowsHide: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] }); // detached가 없으면 앱이 꺼질 때 함께 꺼져 되돌리지 못한다
     let text = '', wrong = '', told; const lines = () => text.split('\n').slice(0, -1).filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)), head = new Promise((ok) => { told = ok; });
     p.stdout.on('data', (b) => { text += b; if (lines().length) told(lines()[0]); }); p.stderr.on('data', (b) => { wrong += b; });
     const end = new Promise((ok) => { const done = (e) => { if (e || wrong) console.error('display', e || wrong); told({ failed: 0 }); ok(lines().at(-1) ?? { failed: 0 }); }; p.on('error', done); p.on('close', () => done()); });
