@@ -1,12 +1,12 @@
 // 화면. 계산은 review.js가 한다.
-import { Match, MAPS, PLACE, clock, brawls, crate, boarded, fights, killfeed, rotations, person, loadout, moments, upto, fightDetail, exchange, killers, ammo } from './review.js';
+import { Match, MAPS, PLACE, clock, brawls, crate, boarded, fights, killfeed, rotations, person, loadout, tactics, moments, upto, fightDetail, exchange, killers, ammo } from './review.js';
 import { Tube, tubeId } from './tube.js';
 import { JUMP, RANKS, TOP, bandOf, tierOf, byRank, cut, bands, fit, same, FLOORS, METRICS, floorOf, versus, dayKey, lastDay, trend } from './rp.js';
 import { BRIEF, NEARS, NUMS, SCENES, armory, bouts, brief, bursts, guns, lately, maps, matched, mates, pairs, ranges, streaks, weeks } from './stats.js';
 import { toolbox } from './tools.js';
-import { mortar, READY, unpack } from './mortar.js';
+import { heights, mortar, READY, unpack } from './mortar.js';
 import { WHYS } from './deaths.js';
-import { GAMES, bar, fair, outlook, rivals, terrain, tint, winMap } from './odds.js';
+import { BETTER, GAMES, bar, better, fair, good, outlook, rivals, terrain, tint, turf, winMap } from './odds.js';
 import { card, summary } from './card.js';
 
 const app = document.getElementById('app'), MODES = { squad: '스쿼드 TPP', 'squad-fpp': '스쿼드 FPP', duo: '듀오 TPP', 'duo-fpp': '듀오 FPP', solo: '솔로 TPP', 'solo-fpp': '솔로 FPP' }, TYPES = { competitive: '경쟁전', official: '일반전', custom: '커스텀' };
@@ -297,8 +297,9 @@ function searchBox(typed) {
 }
 // 첫 화면의 큰 제목이 곧 탭. 고르지 않은 쪽은 흐리다
 const title = (now) => h('nav.heads', { 'aria-label': '화면' }, [['', '배그 복기'], ['tools', '편의기능']].map(([to, text]) => h('a', { href: `#${to}`, 'aria-current': to === now ? 'page' : undefined, draggable: 'false' }, text)));
-const corner = (tools) => h('nav.corner', {}, TOOLS.link(), h('button', { onclick: () => DESK.open() }, '파일 열기'), !tools && h('a', { href: '#rp' }, '점수 기준표'), h('button', { onclick: settings }, '설정'));
-const TOOLS = toolbox({ h, svg, blank, calm, swap, rise, enter: (el, id) => enter(el, id), hub, app, title, nav: () => corner(true), join: (a) => globalThis.open(`${SITE}/join?a=${a}`), again: () => route(), seg, find: FIND, trouble, foes: () => foeBox(true), places: Object.fromEntries(Object.values(MAPS).map(([name, side, pic]) => [name, { side, pic }])) });
+const carrying = (k) => [k.smoke && `연막 ${k.smoke}개`, k.m79 && 'M79', k.shield && '방패', k.cover && '긴급엄폐'].filter(Boolean).join(', ') || '전술 아이템 없음';
+const corner = () => h('nav.corner', {}, TOOLS.link(), h('button', { onclick: () => DESK.open() }, '파일 열기'), h('button', { onclick: settings }, '설정'));
+const TOOLS = toolbox({ h, svg, blank, calm, swap, rise, enter: (el, id) => enter(el, id), hub, app, title, nav: corner, join: (a) => globalThis.open(`${SITE}/join?a=${a}`), again: () => route(), seg, find: FIND, trouble, foes: () => foeBox(true), places: Object.fromEntries(Object.values(MAPS).map(([name, side, pic]) => [name, { side, pic }])) });
 // 디스코드 봇 초대 링크. 권한은 README의 '다른 서버에 초대'와 같다
 const BOT = 'https://discord.com/oauth2/authorize?client_id=1580873124424060973&scope=bot+applications.commands&permissions=862326371765264';
 const addBot = (cls, text) => h(`a.btn${cls}`, { href: BOT, target: '_blank', rel: 'noreferrer' }, text);
@@ -946,7 +947,7 @@ class View {
   // 앱에서 다른 창(게임)으로 넘어가면 재생을 멈춘다. 유튜브 창에 초점이 있으면 blur가 오지 않아, 재생하는 동안 1초마다 본다
   away() { if (!DESK || this.live.signal.aborted || document.hasFocus()) return; if (this.playing) this.play(false); if (this.film && !this.film.v.paused) this.film.v.pause(); }
   // 지도 그림과 캔버스는 메모리를 많이 써서 판에서 나가면 비운다
-  drop() { this.heat = this.land = null; if (this.img) { this.img.onload = null; this.img = null; } this.cv.width = this.cv.height = this.tl.width = this.tl.height = 0; }
+  drop() { this.heat = this.land = this.high = null; if (this.img) { this.img.onload = null; this.img = null; } this.cv.width = this.cv.height = this.tl.width = this.tl.height = 0; }
   build() {
     const { m } = this, toggle = (k, text, on) => h('button.btn', { 'aria-pressed': this.show[k], onclick: (e) => { this.show[k] = !this.show[k]; e.currentTarget.setAttribute('aria-pressed', this.show[k]); if (this.show[k]) on?.(); this.paint(); } }, text);
     const tool = (k, text) => h('button.btn', { 'data-tool': k, 'aria-pressed': false, onclick: () => this.setTool(k) }, text);
@@ -1126,10 +1127,20 @@ class View {
   }
   // 승리 확률 켜기: 모든 팀의 확률과, 우리 팀이 그 자리에 있었다면 이길 확률의 히트맵(보통 자리와 다르지 않은 곳은 투명). 한 번에 몇 ms라 재생 중에는 실제 1초에 한 번만 다시 낸다
   chances() {
-    const { m } = this, key = `${Math.floor(this.t / 10 / (this.playing ? this.rate : 1))}:${this.team}:${!!this.land}`; if (this.heat?.key === key) return this.heat;
-    const o = rivals(m, this.t, this.land), f = o && o.teams.length > 1 && winMap(o, this.team, m.size, this.land), v = (x) => (x < .001 ? '0.1% 미만' : `${(x * 100).toFixed(x < .1 ? 1 : 0)}%`);
-    if (f) this.winKey.replaceChildren(h('div', {}, h('b', {}, '자리별 우승 확률'), h('i', { style: `background: ${bar(f.lo, f.hi, f.mid)}` }), h('span', {}, `파랑 낮음, ${v(f.lo)} 이하`), h('span', {}, `투명 보통, ${v(f.mid)}`), h('span', {}, `빨강 높음, ${v(f.hi)} 이상`)));
-    return (this.heat = { key, here: f && ((p) => { const x = f.at(p.x, p.y); return Number.isNaN(x) ? '' : `승리 확률 ${f.best && x >= f.best.v - (f.best.v - f.mid) * .1 ? '가장 높은 지역 ' : ''}${v(x)}`; }), teams: o?.teams ?? [], parts: f ? f.parts.map((p) => ({ ...p, img: tint(p, f.lo, f.hi, f.mid) })) : [] });
+    if (this.high === undefined && READY.some((k) => MAPS[k][0] === this.m.mapName)) { this.high = null; heights(READY.find((k) => MAPS[k][0] === this.m.mapName)).then((f) => { if (this.live.signal.aborted) return; this.high = f; this.paint(); }, console.error); } // 높이 지도(0.4MB쯤)는 승리 확률을 켤 때만 받는다. 못 받으면 드러난 정도만 뺀다
+    const { m } = this, key = `${Math.floor(this.t / 10 / (this.playing ? this.rate : 1))}:${this.team}:${!!this.land}:${!!this.high}:${this.playing}`; if (this.heat?.key === key) return this.heat;
+    const o = rivals(m, this.t, this.land), f = o && o.teams.length > 1 && winMap(o, this.team, m.size, this.land, this.playing ? 60 : 102), v = (x) => (x < .001 ? '0.1% 미만' : `${(x * 100).toFixed(x < .1 ? 1 : 0)}%`);
+    // 포지션: 차지한 땅과 유리한 자리. 더 나은 자리(b)는 멈춘 뒤 잠깐 있다가 따로 찾는다: 시야까지 보느라 10ms쯤, 느린 PC에서는 50ms가 넘어, 히트맵과 같이 하거나 시간을 끄는 동안 하면 멈칫한다
+    const me = o?.teams.find((x) => x.id === this.team), size = (x) => `${Math.round(x * 100)}%`, t = this.t, heat = { key, moves: [], turf: f && turf(o, this.team, '#fff'), here: f && ((p) => { const x = f.at(p.x, p.y); return Number.isNaN(x) ? '' : `승리 확률 ${f.best && x >= f.best.v - (f.best.v - f.mid) * .1 ? '가장 높은 지역 ' : ''}${v(x)}`; }), teams: o?.teams ?? [], parts: f ? f.parts.map((p) => ({ ...p, img: tint(p, f.lo, f.hi, f.mid) })) : [] };
+    const tell = (b) => {
+      const hid = b?.seen && (b.seen[1].safe > b.seen[0].safe || b.seen[0].part - b.seen[1].part > .1), moves = b && (b.now.win > b.was.win * 1.05 || (hid && b.now.win >= b.was.win)) ? b.now.l.map((p, i) => [b.was.l[i], p]).filter(([p, q]) => Math.hypot(p.x - q.x, p.y - q.y) > 15) : [];
+      const pose = f && h('div.pose', {}, h('b', {}, `차지한 땅 ${size(me.hold)}`), h('small', {}, `지도의 밝은 곳, 팀 평균 ${size(1 / o.teams.length)}`), this.land && h('small', {}, `덜 쓰러지는 지형에 선 팀원 ${me.l.filter((p) => good(this.land, o.n, p)).length}/${me.l.length}명`),
+        ...(moves.length ? [h('b', {}, `추천 위치 승리 확률 ${v(b.now.win)}(지금 ${v(b.was.win)})`), h('small', {}, b.why.map((k) => (k === 'hold' ? `땅 ${size(b.was.hold)}에서 ${size(b.now.hold)}` : BETTER[k])).join(' · ')), b.seen && h('small', {}, `적 시야에 드러남 ${size(b.seen[0].part)}에서 ${size(b.seen[1].part)}`), b.seen && h('small', {}, `15m 안에 엄폐 지형 ${b.seen[0].safe}명에서 ${b.seen[1].safe}명(건물·나무 제외)`), b.hot?.risk > .2 && h('small', {}, `가장 위험한 위치: ${m.name(b.hot.i)}(${carrying(tactics(m, b.hot.i, t))})`), b.guard.length > 0 && h('b', {}, '추천 위치 250m 안의 적'), ...b.guard.slice(0, 4).map((x) => h('small', {}, `${x.id}팀 ${x.men}명 ${m1(x.d)} · ${m.name(x.i)}${x.help ? ` 외 ${x.help}명` : ' 혼자'}`, x.few && h('b', {}, ' · 수 부족')))] : [h('small', {}, this.playing ? '일시정지하면 추천 위치 표시' : !b ? '추천 위치 계산 중' : '추천 위치 없음(200m 안)')]));
+      if (f) this.winKey.replaceChildren(pose, h('div', {}, h('b', {}, '자리별 우승 확률'), h('i', { style: `background: ${bar(f.lo, f.hi, f.mid)}` }), h('span', {}, `파랑 낮음, ${v(f.lo)} 이하`), h('span', {}, `투명 보통, ${v(f.mid)}`), h('span', {}, `빨강 높음, ${v(f.hi)} 이상`)));
+      heat.moves = moves;
+    }; tell(null); clearTimeout(this.muse);
+    if (f && !this.playing) this.muse = setTimeout(() => { if (this.heat !== heat || this.live.signal.aborted) return; tell(better(o, this.team, this.land, this.high, (i) => tactics(m, i, t))); this.paint(); }, 150);
+    return (this.heat = heat);
   }
   drawMap() {
     const { m, t, cv } = this, g = cv.getContext('2d'), d = this.dpr, w = cv.width / d, hh = cv.height / d;
@@ -1138,7 +1149,7 @@ class View {
     g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = '#0f1a1d'; g.fillRect(0, 0, w, hh);
     if (this.img?.complete && this.img.naturalWidth) g.drawImage(this.img, X(0), Y(0), m.size * z, m.size * z);
     const heat = this.show.win && fair(m) ? this.chances() : null, my = heat?.teams.find((x) => x.id === this.team), pct = (v) => (v < .01 ? '<1%' : `${Math.round(v * 100)}%`); this.winning.hidden = !heat; this.winKey.hidden = !heat?.here; if (heat) this.winning.replaceChildren('승리 ', h('b', {}, my ? pct(my.win) : heat.teams.length ? '탈락' : '-'));
-    if (heat) { const [a, b] = heat.parts, put = (p) => g.drawImage(p.img, X(p.x), Y(p.y), p.side * z, p.side * z); if (a) { g.save(); if (b) { g.beginPath(); g.rect(0, 0, w, hh); g.rect(X(b.x), Y(b.y), b.side * z, b.side * z); g.clip('evenodd'); } put(a); g.restore(); if (b) put(b); } }
+    if (heat) { const [a, b] = heat.parts, put = (p) => g.drawImage(p.img, X(p.x), Y(p.y), p.side * z, p.side * z); if (a) { g.save(); if (b) { g.beginPath(); g.rect(0, 0, w, hh); g.rect(X(b.x), Y(b.y), b.side * z, b.side * z); g.clip('evenodd'); } put(a); g.restore(); if (b) put(b); } if (heat.turf) { g.globalAlpha = .28; put(heat.turf); g.globalAlpha = 1; } }
     const zone = m.zone(t);
     if (zone) {
       g.beginPath(); g.rect(0, 0, w, hh); g.moveTo(X(zone.b.x) + Math.max(0, zone.b.r) * z, Y(zone.b.y)); g.arc(X(zone.b.x), Y(zone.b.y), Math.max(0, zone.b.r) * z, 0, -7, true); g.fillStyle = 'rgb(29 73 255 / .4)'; g.fill();
@@ -1191,6 +1202,16 @@ class View {
         after.push(() => this.badge(g, id, x + (u - x) * far, y + (v - y) * far));
       } else after.push(() => this.badge(g, id, x + 16, y + 18, smoke ? 1 - (t - at) / SMOKE : null));
     }
+    // 팀 대형: 축구 중계의 라인처럼 살아 있는 팀원을 가까운 사람끼리 모두 이어지게 잇고 둘레 안을 옅게 칠한다. 매 프레임 지금 자리로 그려 함께 움직인다. 100m가 넘게 벌어진 선은 빨간 점선과 거리로 보인다
+    if (heat) {
+      const l = this.mates.flatMap((i) => (m.alive(i, t) && m.pos(i, t)) || []), cx = l.reduce((v, p) => v + p.x, 0) / l.length, cy = l.reduce((v, p) => v + p.y, 0) / l.length, ring = l.map((p) => ({ x: X(p.x), y: Y(p.y), p, a: Math.atan2(p.y - cy, p.x - cx) })).sort((a, b) => a.a - b.a);
+      if (ring.length > 2) { g.beginPath(); ring.forEach((q, k) => g[k ? 'lineTo' : 'moveTo'](q.x, q.y)); g.closePath(); g.fillStyle = `${C.ours}2e`; g.fill(); }
+      for (const on = ring.slice(0, 1), rest = ring.slice(1); rest.length;) { // 이어진 사람과 가장 가까운 사람부터 하나씩 잇는다
+        const { a, b, gap } = on.flatMap((a) => rest.map((b) => ({ a, b, gap: Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y) }))).reduce((v, q) => (q.gap < v.gap ? q : v)); on.push(b); rest.splice(rest.indexOf(b), 1);
+        const far = gap > 100; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.strokeStyle = '#14201f'; g.lineWidth = 6; g.stroke(); g.setLineDash(far ? [9, 6] : []); g.strokeStyle = far ? '#ff5340' : C.ours; g.lineWidth = 3; g.stroke(); g.setLineDash([]);
+        if (far) after.push(() => text(m1(gap), (a.x + b.x) / 2, (a.y + b.y) / 2 + 4, '#fff', 13));
+      }
+    }
     const order = m.players.map((_, i) => i).sort((a, b) => this.mates.includes(a) - this.mates.includes(b));
     for (const i of order) {
       const pl = m.players[i];
@@ -1214,6 +1235,13 @@ class View {
       if (on) { g.beginPath(); g.arc(u, v, 6, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#14201f'; g.lineWidth = 2; g.stroke(); }
       if (s) { g.font = "600 16px 'Pretendard Variable', 'IBM Plex Sans KR', sans-serif"; const W = g.measureText(s).width / 2 + 6, c = Math.max(W, Math.min(w - W, u)); text(s, c, v - 14, '#fff', 16); boxes.push([c - W, c + W, v - 30, v - 8]); }
     }
+    const tags = []; for (const [, q] of heat?.moves ?? []) boxes.push([X(q.x) - 9, X(q.x) + 9, Y(q.y) - 9, Y(q.y) + 9]);
+    for (const [p, q] of heat?.moves ?? []) { // 이렇게 섰다면: 지금 자리에서 더 나은 자리로
+      const a = X(p.x), b = Y(p.y), c = X(q.x), e = Y(q.y), turn = Math.atan2(e - b, c - a), tip = (d, w) => [c - d * Math.cos(turn) - w * Math.sin(turn), e - d * Math.sin(turn) + w * Math.cos(turn)];
+      for (const [color, wide] of [['#14201f', 5], ['#fff', 2.5]]) { g.strokeStyle = g.fillStyle = color; g.lineWidth = wide; g.setLineDash([7, 5]); g.beginPath(); g.moveTo(a, b); g.lineTo(...tip(18, 0)); g.stroke(); g.setLineDash([]); g.beginPath(); g.arc(c, e, 8, 0, 7); g.stroke(); g.beginPath(); g.moveTo(...tip(9, 0)); g.lineTo(...tip(20, 6)); g.lineTo(...tip(20, -6)); g.closePath(); if (wide > 3) g.stroke(); g.fill(); }
+      g.font = "600 13px 'Pretendard Variable', 'IBM Plex Sans KR', sans-serif"; const s = `${m.name(q.i)} 추천`, W = g.measureText(s).width / 2 + 4, spots = [[c, e + 26], [c + W + 12, e + 5], [c - W - 12, e + 5], [c, e - 16], [c, e + 43]], box = ([u, v]) => [u - W, u + W, v - 13, v + 4], at = spots.find((q) => free(box(q))) ?? spots[0]; boxes.push(box(at)); tags.push(() => text(s, ...at, '#fff', 13));
+    }
+    for (const f of tags) f();
     if (heat) for (const x of [...heat.teams].sort((a, b) => (b === my) - (a === my) || b.win - a.win)) { const s = `${x === my ? '승리 ' : ''}${pct(x.win)}`, u = X(x.x), v = Y(x.y) + 27, b = [u - 20, u + 20, v - 13, v + 4]; if (x !== my && !free(b)) continue; boxes.push(b); text(s, u, v, x === my ? C.ours : '#fff', x === my ? 16 : 13); }
     for (const p of this.draw) { g.beginPath(); for (let k = 0; k < p.length; k += 2) g[k ? 'lineTo' : 'moveTo'](X(p[k]), Y(p[k + 1])); g.strokeStyle = C.ours; g.lineWidth = 3.5; g.lineJoin = g.lineCap = 'round'; g.stroke(); }
     if (this.rule) { const [a, b] = this.rule; g.beginPath(); g.moveTo(X(a.x), Y(a.y)); g.lineTo(X(b.x), Y(b.y)); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); text(m1(Math.hypot(a.x - b.x, a.y - b.y)), X(b.x), Y(b.y) - 12, '#fff', 15); }
@@ -1447,7 +1475,7 @@ class View {
   }
   // 페이즈마다 서클 안 우리 자리와 진입 시각
   zones() {
-    const p100 = (v) => `${Math.round(v * 100)}%`, basis = `실제 스쿼드 ${GAMES}판으로 추정`;
+    const p100 = (v) => `${Math.round(v * 100)}%`, basis = `공개 스쿼드 매치 ${GAMES}판 기준`;
     return [...this.rots.map((r) => {
       const o = this.odds.find((x) => x.n === r.n);
       const c = this.m.circles[r.n - 1], late = r.last === null, dots = r.spots.filter((s) => s.team !== this.team && Math.hypot(s.x, s.y) < 1.35), me = r.spots.find((s) => s.team === this.team), k = me && Math.min(1, 1.35 / Math.hypot(me.x, me.y)), fact = (name, v, title, bad) => h('span', { title }, h('small', {}, name), h(`b${bad ? '.foe' : ''}`, {}, v));
@@ -1566,10 +1594,12 @@ class View {
     if (!p) { try { p = JSON.parse(localStorage.getItem('filmPos')); } catch { p = null; } }
     if (!p || matchMedia('(max-width: 760px)').matches) { this.filmPos = null; s.position = s.left = s.top = s.width = ''; return; }
     // 자리는 화면 픽셀로 저장하고, 화면 배율(--z)이 걸린 안쪽 단위로 바꿔 넣는다
-    const z = this.scale || 1, w = Math.round(Math.max(240, Math.min(p.w, innerWidth - 16))), x = Math.round(Math.max(0, Math.min(p.x, innerWidth - w)));
+    const z = this.scale || 1; let w = Math.round(Math.max(240, Math.min(p.w, innerWidth - 16)));
     Object.assign(s, { position: 'fixed', width: `${w / z}px` });
-    // 넓이를 먼저 넣고 바뀐 높이로 세로 자리를 맞춘다
-    const hh = Math.min(box.offsetHeight * z, innerHeight), y = Math.round(Math.max(0, Math.min(p.y, innerHeight - hh)));
+    // 넓이를 먼저 넣고, 바뀐 높이가 창보다 크면 영상 비율대로 넓이를 줄인 뒤 자리를 맞춘다
+    const top = this.filmBar.offsetHeight * z, tall = box.offsetHeight * z;
+    if (tall > innerHeight) { w = Math.floor(w * (innerHeight - top) / (tall - top)); s.width = `${w / z}px`; }
+    const hh = Math.min(box.offsetHeight * z, innerHeight), x = Math.round(Math.max(0, Math.min(p.x, innerWidth - w))), y = Math.round(Math.max(0, Math.min(p.y, innerHeight - hh)));
     this.filmPos = { x, y, w };
     Object.assign(s, { left: `${x / z}px`, top: `${y / z}px` });
   }

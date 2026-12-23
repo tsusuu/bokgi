@@ -1,6 +1,6 @@
 // 판 하나를 복기용으로 분석한다. 화면 없이 계산만 하며 시간은 판 시작 뒤 0.1초 단위, 거리는 m. 기록에 없는 것(시선, 벽에 가림, 음성)은 추측하지 않는다.
 export const clock = (t) => `${String(Math.floor(t / 600)).padStart(2, '0')}:${String(Math.floor(t / 10) % 60).padStart(2, '0')}`;
-export const MAPS = { Baltic_Main: ['에란겔', 8160, 'Erangel_Main'], Erangel_Main: ['에란겔', 8160, 'Erangel_Main'], Desert_Main: ['미라마', 8160, 'Miramar_Main'], Tiger_Main: ['태이고', 8160, 'Taego_Main'], Neon_Main: ['론도', 8160, 'Rondo_Main'], DihorOtok_Main: ['비켄디', 8160, 'Vikendi_Main'], Kiki_Main: ['데스턴', 8160, 'Deston_Main'], Savage_Main: ['사녹', 4080, 'Sanhok_Main'], Chimera_Main: ['파라모', 3060, 'Paramo_Main'], Summerland_Main: ['카라킨', 2040, 'Karakin_Main'], Heaven_Main: ['헤이븐', 1020, null] };
+export const MAPS = { Baltic_Main: ['에란겔', 8160, 'Erangel_8160'], Erangel_Main: ['에란겔', 8160, 'Erangel_8160'], Desert_Main: ['미라마', 8160, 'Miramar_Main'], Tiger_Main: ['태이고', 8160, 'Taego_Main'], Neon_Main: ['론도', 8160, 'Rondo_Main'], DihorOtok_Main: ['비켄디', 8160, 'Vikendi_Main'], Kiki_Main: ['데스턴', 8160, 'Deston_Main'], Savage_Main: ['사녹', 4080, 'Sanhok_Main'], Chimera_Main: ['파라모', 3060, 'Paramo_Main'], Summerland_Main: ['카라킨', 2040, 'Karakin_Main'], Heaven_Main: ['헤이븐', 1020, null] };
 import { label } from './pack.js';
 const KINDS = [[/BlueZoneGrenade/, '블루존 수류탄'], [/BlueZone/, '자기장'], [/RedZone|BlackZone/, '폭격'], [/Drown/, '익사'], [/Fall/, '추락'], [/Vehicle/, '차량'], [/Grenade/, '수류탄'], [/Molotov|Fire/, '화염'], [/Panzer/, '판처파우스트'], [/Punch|Kick|Melee/, '근접'], [/Mortar/, '박격포'], [/DBNO|Groggy/, '과다출혈']];
 const UTIL = /Grenade|Molotov|Fire|Panzer|Mortar|C4|Sticky/;
@@ -378,6 +378,14 @@ export function loadout(m, i, t) {
   const it = (id) => ({ id: m.strings[id], name: m.names[id] }), nth = (list, s) => list.findIndex((x) => s.includes(x));
   const have = [...bag].filter((x) => x[1]).map(([id, n]) => ({ ...it(id), n })).sort((a, b) => nth(BAG, a.id) - nth(BAG, b.id)), heal = (x) => /^Item_(Heal|Boost)/.test(x.id);
   return { guns: [...guns.values()].map((g) => ({ ...g, parts: [...g.parts].map(it).sort((a, b) => nth(SLOTS, a.id) - nth(SLOTS, b.id)) })), gear: ['Head', 'Armor', 'Back'].filter((k) => gear.has(k)).map((k) => it(gear.get(k))), heal: have.filter(heal), nade: have.filter((x) => !heal(x)) };
+}
+
+// 위험한 자리로 갈 때 쓸 전술 아이템: smoke(연막탄), m79(연막을 쏘는 총. 남은 탄은 기록에 없다), shield(방패), cover(긴급엄폐 신호탄). 신호탄은 던지면 버린 것으로도 적혀서 throws에서 또 빼지 않는다
+export function tactics(m, i, t) {
+  const born = m.lives[i].findLast((l) => l[0] <= t)?.[0] ?? 0, have = { smoke: 0, m79: 0, shield: 0, cover: 0 }, kind = (id) => { const s = m.strings[id]; return /^Item_Weapon_SmokeBomb/.test(s) ? 'smoke' : /^Item_BulletproofShield/.test(s) ? 'shield' : /^Item_Weapon_CoverStruct/.test(s) ? 'cover' : null; }, all = [];
+  for (const [l, f] of [[m.items, (x) => x[3]], [m.uses, () => -1], [m.throws, (_, k) => (k === 'smoke' ? -1 : 0)]]) for (const x of l) { if (x[0] > t) break; if (x[1] !== i || x[0] < born) continue; const k = kind(x[2]); if (k) all.push([x[0], k, f(x, k)]); }
+  for (const [, k, n] of all.sort((a, b) => a[0] - b[0] || b[2] - a[2])) have[k] = Math.max(0, have[k] + n);
+  have.m79 = loadout(m, i, t).guns.some((g) => /_M79_/.test(g.id)) ? 1 : 0; return have;
 }
 
 // 복기할 만한 순간을 시간순으로

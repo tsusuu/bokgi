@@ -13,6 +13,8 @@ const CARS = [[/Dacia/, '다시아'], [/UAZ/, 'UAZ'], [/Buggy/, '버기'], [/Mir
 export function label(id) {
   if (USE[id]) return USE[id];
   if (AMMO.test(id)) return '탄약';
+  if (/BulletproofShield/.test(id)) return '방패';
+  if (/CoverStructDrop/.test(id)) return '긴급엄폐 신호탄';
   if (/^Item_Back_BlueBlocker/.test(id)) return '블루존 차단 배낭';
   const lv = id.match(/^Item_(Head|Armor|Back)_.*_Lv(\d)/);
   if (lv) return `${lv[2]}레벨 ${{ Head: '헬멧', Armor: '조끼', Back: '가방' }[lv[1]]}`;
@@ -21,7 +23,7 @@ export function label(id) {
   return ATTACH.find(([re]) => re.test(id))?.[1] ?? CARS.find(([re]) => re.test(id))?.[1] ?? id.replace(/^(Item_|BP_|Damage_)/, '').replace(/_C$/, '');
 }
 
-const KEEP = /^Item_(Weapon|Heal|Boost|Head|Armor|Back|Attach_Weapon)_/; // 탄약·옷은 뺀다
+const KEEP = /^Item_(Weapon|Heal|Boost|Head|Armor|Back|Attach_Weapon|BulletproofShield)_/; // 탄약·옷은 뺀다. 방패는 2026-12-23부터 남겨서, 그 전에 저장한 판에는 없다
 const AMMO = /^Item_Ammo_/; // 탄약은 다른 팀 상자에서 챙긴 것만 적는다
 const SKIP = /CollaboDoll|StartParachutePack/;
 const PICK = { LogItemPickup: 1, LogItemPickupFromLootBox: 1, LogItemPickupFromCarepackage: 1, LogItemPickupFromVehicleTrunk: 1, LogItemPickupFromCustomPackage: 1, LogItemDrop: -1, LogItemPutToVehicleTrunk: -1 };

@@ -102,15 +102,59 @@ export function locate(shot, maps) {
   return best && best.score > .55 ? best : null;
 }
 
+// 게임 지도의 격자(맵 한 변이 8160m일 때 102m마다, 축소하면 1020m마다). 돌려주는 값은 { x: [간격, 첫 줄], y: [간격, 첫 줄] }(픽셀). 가로와 세로 간격이 다르면 화면이 늘어난 것이다(16:10을 16:9에 채우는 등)
+export function grid({ data, w, h }) {
+  const lum = (x, y) => { const k = (y * w + x) * 4; return data[k] + data[k + 1] + data[k + 2]; };
+  const axis = (n, m, at) => {
+    const e = Math.max(2, Math.round(h / 540)), rows = Array.from({ length: 160 }, (_, i) => Math.floor(m * (.04 + .92 * i / 160))), c = new Float32Array(n);
+    // 둘레보다 밝은 정도의 가운데 값. 글자나 길은 몇 줄에만 걸려 빠진다
+    for (let i = e; i < n - e; i++) { const v = rows.map((r) => at(i, r) - (at(i - e, r) + at(i + e, r)) / 2).sort((a, b) => a - b)[80]; c[i] = Math.max(0, Math.min(24, v)); }
+    let best = null;
+    for (let p = h * .05; p < h * .4; p += p * .3 / n) for (let o = 0; o < p; o++) { let k = 0, v = 0; for (let x = o; x < n; x += p) { const i = Math.round(x); v += Math.max(c[i], c[i + 1] ?? 0); k++; } if (k > 3 && (!best || v / Math.sqrt(k) > best.v)) best = { p, o, v: v / Math.sqrt(k), mean: v / k }; }
+    if (!(best?.mean > 9)) return null;
+    // 줄마다 실제 자리에 직선을 맞춰 간격을 다듬는다
+    let k = 0, a = 0, b = 0, aa = 0, ab = 0; for (let t = 0, x = best.o; x < n; x = best.o + ++t * best.p) { let v = 0, u = 0; for (let i = Math.max(0, Math.round(x) - 3); i <= Math.min(n - 1, Math.round(x) + 3); i++) { v += c[i]; u += c[i] * i; } if (v) { k += v; a += v * t; b += u; aa += v * t * t; ab += u * t; } }
+    const p = (ab - a * b / k) / (aa - a * a / k); return [p, (b - p * a) / k + .5];
+  };
+  const x = axis(w, h, lum), y = axis(h, w, (a, b) => lum(b, a)), wide = x && y && x[0] / y[0]; return wide > .97 && wide < 1.45 ? { x, y } : null;
+}
+// 격자에 맞춰 캡처가 어느 맵의 어디인지. 배율이 정해져 있어 칸 단위로만 옮겨 본다. cells: { 이름: 한 변의 102m 칸 수 } → { map, x, y, v, score }: 화면 높이만큼 가운데를 잘라 늘어난 것을 편 정사각형의 왼쪽 위와 한 변(맵 한 변을 1로)
+export function gridded(shot, { x: [px, ox], y: [py, oy] }, maps, cells) {
+  const found = [], left = (shot.w - shot.h * px / py) / 2;
+  for (const [unit, q] of [[1, 4], [10, 12]]) {
+    const cols = Math.floor((shot.w - ox) / px), rows = Math.floor((shot.h - oy) / py), w = cols * q, h = rows * q, g = new Float32Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let s = 0, c = 0; for (let y = Math.ceil(oy + j / q * py); y < oy + (j + 1) / q * py; y++) for (let x = Math.ceil(ox + i / q * px); x < ox + (i + 1) / q * px; x++) { const k = (y * shot.w + x) * 4; s += shot.data[k] + shot.data[k + 1]; c++; } g[j * w + i] = c && s / c; }
+    const mine = even(g, w, h, q);
+    for (const [map, img] of Object.entries(maps)) {
+      const U = cells[map] / unit, N = Math.round(U * q), ref = even(shrink(img, [0, 0, img.w], N), N, N, q);
+      // 맵 밖은 건너뛴다. 절반 넘게 겹쳐야 한다
+      for (let y = -rows + 1; y < U; y++) for (let x = -cols + 1; x < U; x++) {
+        const l = Math.max(0, -x * q), r = Math.min(w, N - x * q), t = Math.max(0, -y * q), b = Math.min(h, N - y * q); if ((r - l) * (b - t) < w * h * .5) continue;
+        let ab = 0, aa = 0, bb = 0; for (let j = t; j < b; j++) for (let i = l; i < r; i++) { const u = mine[j * w + i], v = ref[(y * q + j) * N + x * q + i]; ab += u * v; aa += u * u; bb += v * v; }
+        found.push({ map, x: (x + (left - ox) / px) / U, y: (y - oy / py) / U, v: shot.h / py / U, score: ab / Math.sqrt(aa * bb || 1) });
+      }
+    }
+  }
+  found.sort((a, b) => b.score - a.score); return found[0]?.score > .3 && found[0].score > 1.5 * (found[1]?.score ?? 0) ? found[0] : null;
+}
+// 둘레와 견준 밝기. 블루존 바깥의 파란 칠처럼 넓게 깔린 색에 흔들리지 않는다
+function even(v, w, h, r) {
+  const o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, q = 0, c = 0; for (let j = Math.max(0, y - r); j <= Math.min(h - 1, y + r); j++) for (let i = Math.max(0, x - r); i <= Math.min(w - 1, x + r); i++) { const t = v[j * w + i]; s += t; q += t * t; c++; } o[y * w + x] = (v[y * w + x] - s / c) / (Math.sqrt(Math.max(0, q / c - s * s / c / c)) + 2); }
+  return o;
+}
+
+// 게임이 블루존 바깥에 칠한 파란 곳(1). 앱 지도의 같은 자리보다 파랑이 초록을 얼마나 더 앞서는지로 안다. 빨강과 견주면 얕은 바다와 섞인다(실제 사진 34장)
+export const painted = (shot, map, n) => { const d = new Float32Array(n * n); for (let i = 0; i < n * n; i++) d[i] = shot[i * 4 + 2] - shot[i * 4 + 1] - map[i * 4 + 2] + map[i * 4 + 1] > 25 ? 1 : 0; return d; };
 // 캡처에서 맵에 없는 것: light(밝은 정도), near(둘레 평균), on(1 밝은 것, 2 붉은 것)
-function extra(shot, map, n) {
-  const N = n * n, fit = [0, 1, 2].map((c) => { let a = 0, b = 0, aa = 0, ab = 0, k = 0; for (let i = c; i < N * 4; i += 28) { const p = map[i], q = shot[i]; k++; a += p; b += q; aa += p * p; ab += p * q; } const g = Math.max(.2, (ab - a * b / k) / Math.max(1, aa - a * a / k)); return [g, (b - g * a) / k]; });
+function extra(shot, map, n, skip = null) { // skip: 보지 않을 칸(블루존 바깥). 색을 맞출 때도 뺀다
+  const N = n * n, fit = [0, 1, 2].map((c) => { let a = 0, b = 0, aa = 0, ab = 0, k = 0; for (let i = c; i < N * 4; i += 28) { if (skip?.[i >> 2]) continue; const p = map[i], q = shot[i]; k++; a += p; b += q; aa += p * p; ab += p * q; } const g = Math.max(.2, (ab - a * b / k) / Math.max(1, aa - a * a / k)); return [g, (b - g * a) / k]; });
   // 맵에 없는 밝은 것(1)과 붉은 것(2). 둘레 평균보다 튀는 것만 남긴다
   const light = new Float32Array(N), red = new Float32Array(N), on = new Uint8Array(N);
-  for (let i = 0; i < N; i++) { const d = [0, 1, 2].map((c) => shot[i * 4 + c] - fit[c][0] * map[i * 4 + c] - fit[c][1]); light[i] = Math.min(...d); red[i] = d[0] - Math.max(d[1], d[2]); }
+  for (let i = 0; i < N; i++) { const d = [0, 1, 2].map((c) => shot[i * 4 + c] - fit[c][0] * map[i * 4 + c] - fit[c][1]); if (skip?.[i]) continue; light[i] = Math.min(...d); red[i] = d[0] - Math.max(d[1], d[2]); }
   const inside = (i, d) => map[(i + d) * 4 + 3] && map[(i + d * n) * 4 + 3]; // 맵 밖(창 테두리)은 보지 않는다
   const near = around(light, n, 20), warm = around(red, n, 20);
-  for (let i = 0; i < N; i++) on[i] = !(inside(i, -4) && inside(i, 4)) ? 0 : light[i] - near[i] > 20 ? 1 : red[i] - warm[i] > 26 ? 2 : 0;
+  for (let i = 0; i < N; i++) on[i] = skip?.[i] || !(inside(i, -4) && inside(i, 4)) ? 0 : light[i] - near[i] > 20 ? 1 : red[i] - warm[i] > 26 ? 2 : 0;
   return { light, near, on };
 }
 // 비행기 경로. shot과 map은 같은 자리를 담은 n×n RGBA. 돌려주는 값은 [시작, 끝](0~1)과 방향을 읽었는지(sure)
@@ -156,44 +200,93 @@ export function route(shot, map, n) {
   const a = shape(line[0], -1), b = shape(line[1], 1);
   return { line: a > b ? line.reverse() : line, sure: Math.abs(a - b) > .05, ends: [a, b], score: best.score / n };
 }
-// 흰 원. radii: 찾을 반지름들(칸). 페이즈마다 반지름이 정해져 있어 중심만 찾는다. 둘레가 이어져 있고 바로 안팎은 비어 있어야 한다. 돌려주는 값은 { i(몇 번째 반지름), x, y(0~1), score }
-export function ring(shot, map, n, radii) {
-  const { on } = extra(shot, map, n), dots = []; for (let i = 0; i < n * n; i++) if (on[i] === 1) dots.push(i);
-  const step = Math.max(1, Math.floor(dots.length / 9000)), W = Math.ceil(n / 4), hit = (x, y) => { const p = Math.round(x), q = Math.round(y); return p < 0 || q < 0 || p >= n || q >= n ? -1 : on[q * n + p] === 1 ? 1 : 0; };
-  // 둘레 가운데 흰 칸이 이어진 비율. 화면 밖은 빼고, 절반 넘게 밖이면 0
-  const cover = (x, y, r, wide) => { const m = Math.max(48, Math.round(r * 3)); let c = 0, k = 0; for (let i = 0; i < m; i++) { const a = i / m * 2 * Math.PI, u = Math.cos(a), v = Math.sin(a); let got = hit(x + r * u, y + r * v); if (got < 0) continue; c++; if (wide && !got) got = Math.max(hit(x + (r - 1) * u, y + (r - 1) * v), hit(x + (r + 1) * u, y + (r + 1) * v)); if (got > 0) k++; } return c * 2 < m ? 0 : k / c; };
-  let best = null;
-  radii.forEach((r, i) => {
-    if (r < 9 || r > n * .75) return;
-    const votes = new Uint32Array(W * W), m = Math.max(24, Math.round(r * 1.6)), way = Array.from({ length: m }, (_, k) => [r * Math.cos(k / m * 2 * Math.PI), r * Math.sin(k / m * 2 * Math.PI)]);
-    for (let d = 0; d < dots.length; d += step) { const x = dots[d] % n, y = (dots[d] - x) / n; for (const [u, v] of way) { const a = (x + u) >> 2, b = (y + v) >> 2; if (a >= 0 && b >= 0 && a < W && b < W) votes[b * W + a]++; } }
-    const top = []; for (let k = 0; k < votes.length; k++) { if (top.length === 12 && votes[k] <= votes[top[11]]) continue; top.push(k); top.sort((a, b) => votes[b] - votes[a]); top.length = Math.min(12, top.length); }
-    for (const k of top) {
-      let now = null; const cx = (k % W) * 4 + 2, cy = Math.floor(k / W) * 4 + 2;
-      for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) { const s = cover(cx + dx, cy + dy, r, true); if (!now || s > now.s) now = { s, x: cx + dx, y: cy + dy }; }
-      const gap = Math.max(4, r * .04), score = now.s - Math.max(cover(now.x, now.y, r - gap), cover(now.x, now.y, r + gap));
-      if (score > (r < 20 ? .7 : .5) && (!best || score > best.score)) best = { i, x: now.x / n, y: now.y / n, score };
-    }
-  });
+// 흰 원. 반지름은 게임 판마다 조금씩 달라 정해 두지 않고 잰다: 밝은 칸 셋씩 골라 원을 세우고, 둘레가 가장 잘 이어지고 바로 안팎은 빈 것을 고른다. zone: 읽은 블루존(0~1). 흰 원은 늘 그 안에 있다. 돌려주는 값은 { x, y, r(0~1), score }
+export function ring(shot, map, n, zone = null) {
+  let skip = null; const Z = zone && { x: zone.x * n, y: zone.y * n, r: zone.r * n }; if (Z) { skip = new Uint8Array(n * n); for (let i = 0; i < n * n; i++) skip[i] = Math.hypot(i % n - Z.x, Math.floor(i / n) - Z.y) > Z.r - 2 ? 1 : 0; }
+  const { on } = extra(shot, map, n, skip), dots = []; for (let i = 0; i < n * n; i++) if (on[i] === 1) dots.push(i); if (dots.length < 40) return null;
+  const hit = (x, y) => { const p = Math.round(x), q = Math.round(y); return p < 0 || q < 0 || p >= n || q >= n ? -1 : on[q * n + p] === 1 ? 1 : 0; };
+  // 둘레 가운데 흰 칸이 이어진 비율. 화면 밖은 빼고, 65% 넘게 밖이면 0
+  const cover = (x, y, r, wide, m = Math.max(48, Math.round(r * 3))) => { let c = 0, k = 0; for (let i = 0; i < m; i++) { const a = i / m * 2 * Math.PI, u = Math.cos(a), v = Math.sin(a); let got = hit(x + r * u, y + r * v); if (got < 0) continue; c++; if (wide && !got) got = Math.max(hit(x + (r - 1) * u, y + (r - 1) * v), hit(x + (r + 1) * u, y + (r + 1) * v)); if (got > 0) k++; } return c < m * .35 ? 0 : k / c; };
+  const fits = (x, y, r) => r >= 9 && r < n * .75 && (!Z || (r < Z.r * 1.02 && Math.hypot(x - Z.x, y - Z.y) <= Z.r - r + 8)), top = [];
+  let s = 11; const any = () => { s = s * 16807 % 2147483647; const i = dots[s % dots.length]; return [i % n, Math.floor(i / n)]; };
+  for (let t = 0; t < 150000; t++) {
+    const c = through(any(), any(), any()); if (!c || !fits(c.x, c.y, c.r) || cover(c.x, c.y, c.r, true, 24) < .5) continue;
+    c.k = cover(c.x, c.y, c.r, true); if (top.length < 12 || c.k > top[11].k) { top.push(c); top.sort((a, b) => b.k - a.k); top.length = Math.min(12, top.length); }
+  }
+  let best = null; const net = ({ x, y, r }) => { const gap = Math.max(4, r * .04); return cover(x, y, r, true) - Math.max(cover(x, y, r - gap), cover(x, y, r + gap)); };
+  for (let c of top) { c.score = net(c); c = climb(c, [1.5, .5], (q) => (fits(q.x, q.y, q.r) ? net(q) : 0)); if (c.score > (c.r < 20 ? .75 : .65) && !(best?.score >= c.score)) best = c; }
+  return best && { x: best.x / n, y: best.y / n, r: best.r / n, score: best.score };
+}
+// 세 점을 지나는 원
+function through([ax, ay], [bx, by], [cx, cy]) {
+  const D = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by)); if (Math.abs(D) < 400) return null;
+  const A = ax * ax + ay * ay, B = bx * bx + by * by, C = cx * cx + cy * cy, x = (A * (by - cy) + B * (cy - ay) + C * (ay - by)) / D, y = (A * (cx - bx) + B * (ax - cx) + C * (bx - ax)) / D; return { x, y, r: Math.hypot(ax - x, ay - y) };
+}
+// 원을 조금씩 옮기고 키우며 점수(rate)가 가장 높은 곳까지 간다
+function climb(c, steps, rate) {
+  let best = c; for (const e of steps) for (let go = 0; go < 9; go++) { let top = best; for (const [a, b, d] of [[e, 0, 0], [-e, 0, 0], [0, e, 0], [0, -e, 0], [0, 0, e], [0, 0, -e]]) { const t = { x: best.x + a, y: best.y + b, r: best.r + d }; t.score = rate(t); if (t.score > top.score) top = t; } if (top === best) break; best = top; }
   return best;
 }
-// 블루존(파란 원). 줄어드는 중이면 반지름이 정해져 있지 않아, 앱 지도보다 푸른 줄에서 점 셋씩 골라 원을 세우고 둘레가 가장 잘 이어진 것을 고른다. white: 읽은 흰 원(칸), most: 가장 클 때의 반지름(칸). 블루존은 늘 흰 원을 품는다
-export function blue(shot, map, n, white, most) {
-  const d = new Float32Array(n * n), dots = []; for (let i = 0; i < n * n; i++) d[i] = shot[i * 4 + 2] - shot[i * 4] - map[i * 4 + 2] + map[i * 4];
-  const near = around(d, n, 10), on = new Uint8Array(n * n); for (let i = 0; i < n * n; i++) if (d[i] - near[i] > 22) { on[i] = 1; dots.push(i); }
+// 블루존. 게임은 블루존 바깥을 파랗게 칠하고 선은 긋지 않는다. 앱 지도보다 푸른 곳의 가장자리에서 점 셋씩 골라 원을 세우고, 둘레가 가장 잘 이어진 것을 고른다. 줄어드는 중이면 반지름이 정해져 있지 않다. 칠에 난 작은 구멍(폭격 구역, 숫자)보다 큰 원을 고른다. most: 가장 클 때의 반지름(칸)
+export function blue(shot, map, n, most) {
+  const d = painted(shot, map, n), dots = [], on = new Uint8Array(n * n), fill = around(d, n, 5); for (let i = 0; i < n * n; i++) if (fill[i] > .3 && fill[i] < .7) { on[i] = 1; dots.push(i); }
   if (dots.length < 60) return null;
-  const hit = (x, y) => { const p = Math.round(x), q = Math.round(y); return p < 0 || q < 0 || p >= n || q >= n ? -1 : on[q * n + p]; };
-  const cover = (x, y, r, wide) => { const m = Math.min(720, Math.max(60, Math.round(r * 2))); let c = 0, k = 0; for (let i = 0; i < m; i++) { const a = i / m * 2 * Math.PI, u = Math.cos(a), v = Math.sin(a); let got = hit(x + r * u, y + r * v); if (got < 0) continue; c++; for (let e = 1; e <= wide && !got; e++) got = Math.max(hit(x + (r - e) * u, y + (r - e) * v), hit(x + (r + e) * u, y + (r + e) * v)); if (got > 0) k++; } return c < m * .15 ? 0 : k / c; };
-  let s = 11, best = null; const any = () => { s = s * 16807 % 2147483647; const i = dots[s % dots.length]; return [i % n, Math.floor(i / n)]; }, fits = (x, y, r) => r > white.r * 1.02 && r < most * 1.03 && Math.hypot(x - white.x, y - white.y) <= r - white.r + 4;
-  for (let t = 0; t < 12000; t++) {
-    const [ax, ay] = any(), [bx, by] = any(), [cx, cy] = any(), D = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by)); if (Math.abs(D) < 400) continue;
-    const A = ax * ax + ay * ay, B = bx * bx + by * by, C = cx * cx + cy * cy, x = (A * (by - cy) + B * (cy - ay) + C * (ay - by)) / D, y = (A * (cx - bx) + B * (ax - cx) + C * (bx - ax)) / D, r = Math.hypot(ax - x, ay - y);
-    if (!fits(x, y, r)) continue; const k = cover(x, y, r, 1); if (!best || k > best.k) best = { x, y, r, k };
+  const look = (v, x, y) => { const p = Math.round(x), q = Math.round(y); return p < 0 || q < 0 || p >= n || q >= n ? -1 : v[q * n + p]; };
+  const cover = (x, y, r, v = on) => { const m = Math.min(720, Math.max(60, Math.round(r * 2))); let c = 0, k = 0; for (let i = 0; i < m; i++) { const a = i / m * 2 * Math.PI, got = look(v, x + r * Math.cos(a), y + r * Math.sin(a)); if (got < 0) continue; c++; k += got; } return c < m * .15 ? 0 : k / c; };
+  let s = 11; const top = [], any = () => { s = s * 16807 % 2147483647; const i = dots[s % dots.length]; return [i % n, Math.floor(i / n)]; }, fits = (r) => r > n * .018 && r < most * 1.03; // 더 작은 원은 칠 위의 팀원 표시와 구분되지 않는다
+  // 원 안(화면에 보이는 곳)은 거의 칠해져 있지 않아야 한다. 체력 막대 같은 칸막이에 속지 않는다
+  const bare = ({ x, y, r }) => { let c = 0, k = 0; for (let v = -9; v <= 9; v++) for (let u = -9; u <= 9; u++) if (u * u + v * v < 81) { const got = look(d, x + u / 9.5 * r, y + v / 9.5 * r); if (got >= 0) { k++; c += got; } } return k > 9 && c < k * .25; };
+  for (let t = 0; t < 12000; t++) { const c = through(any(), any(), any()); if (!c || !fits(c.r)) continue; c.k = cover(c.x, c.y, c.r) * c.r ** .25; if ((top.length < 12 || c.k > top[11].k) && bare(c)) { top.push(c); top.sort((a, b) => b.k - a.k); top.length = Math.min(12, top.length); } }
+  // 바로 바깥은 칠해져 있고 바로 안은 비어 있을수록 좋다
+  const edge = ({ x, y, r }) => (fits(r) ? cover(x, y, r + 5, d) - cover(x, y, r - 5, d) : 0);
+  let best = null; for (const c of top) { c.score = edge(c); if (!(best?.score * best?.r ** .25 >= c.score * c.r ** .25)) best = c; } if (best) best = climb(best, [3, 1, .5], edge);
+  return best?.score > .7 ? { x: best.x / n, y: best.y / n, r: best.r / n, score: best.score } : null;
+}
+// 팀원 표시: 번호 색(1 노랑, 2 주황, 3 파랑, 4 초록)으로 채운 동그라미. 같은 색의 핀은 속이 비었거나 그림이 있고 아래에 꼬리가 있다. shot: 늘어난 것을 편 n×n RGBA(한 변이 화면 높이). 돌려주는 값은 [{ no, x, y(0~1), score }]
+const SQUAD = [(r, g, b) => Math.min(r, g) - b > 95 && Math.abs(r - g) < 32 && r > 150, (r, g, b) => r - g > 55 && r - g < 150 && g - b > 20 && r > 155, (r, g, b) => b - r > 58 && b - g > 18 && b - g < 130 && g > 65 && b > 140, (r, g, b) => g - r > 50 && g - b > 20 && g > 120]; // 실제 사진 28장의 표시 38개에서 잰 색
+// 이름표나 차 그림에 가려 흐린 표시. 안에 흰 숫자나 핸들이 보일 때만 믿는다
+const DIM = [(r, g, b) => Math.min(r, g) - b > 42 && Math.abs(r - g) < 32 && r > 85, (r, g, b) => r - g > 45 && r - g < 150 && g - b > 20 && r > 125, (r, g, b) => b - g > 18 && g - r > 7 && b - r > 32 && b > 95, (r, g, b) => g - r > 45 && g - b > 15 && g > 100];
+export function mates(shot, n, zone = null) { // zone: 읽은 블루존(0~1). 칠은 있는데 원을 못 읽었으면 r을 0으로. 그 바깥은 파란 칠이라 3번(파랑)을 찾지 않는다(실제 사진에서 틀리기만 했다)
+  const paint = (x, y) => zone && Math.hypot(x / n - zone.x, y / n - zone.y) > zone.r;
+  const kind = new Uint8Array(n * n), hide = [null, null, null, null], WHITE = 9, plain = (i) => Math.min(shot[i], shot[i + 1], shot[i + 2]) > 135 && Math.max(shot[i], shot[i + 1], shot[i + 2]) - Math.min(shot[i], shot[i + 1], shot[i + 2]) < 46;
+  const sort = (table) => { for (let i = 0; i < n * n; i++) { const r = shot[i * 4], g = shot[i * 4 + 1], b = shot[i * 4 + 2]; kind[i] = table.findIndex((f, k) => f(r, g, b) && !(k === 2 && paint(i % n, Math.floor(i / n)))) + 1 || (Math.min(r, g, b) > 95 ? WHITE : 0); } };
+  const marked = (x, y) => { let c = 0, k = 0; for (let v = -6; v <= 6; v++) for (let u = -6; u <= 6; u++) if (u * u + v * v < 40) { k++; if (plain(((Math.round(y) + v) * n + Math.round(x) + u) * 4)) c++; } return c > k * .1 && c < k * .7; };
+  sort(SQUAD);
+  // 동그라미 안이 제 색인 비율에서 다른 것, 바깥으로 이어진 제 색, 핀의 꼬리를 뺀다. 먼저 찾은 다른 팀원에게 가린 칸은 세지 않는다
+  const wide = () => [1, 2, 3, 4].map((k) => { const v = Float32Array.from(kind, (q) => (q === k ? 1 : 0)); return [around(v, n, 8), around(v, n, 16)]; }); let near = wide(), dim = false;
+  const rate = (k, x, y, r) => {
+    const over = hide.filter(Boolean), R = Math.ceil(r + 5); let own = 0, white = 0, bad = 0, out = 0, ring = 0, tail = 0, below = 0;
+    for (let j = Math.floor(y) - R; j <= y + R; j++) for (let i = Math.floor(x) - R; i <= x + R; i++) {
+      if (i < 0 || j < 0 || i >= n || j >= n) continue;
+      const d = Math.hypot(i - x, j - y), v = kind[j * n + i], mine = v === k ? 1 : 0; if (!mine && over.some((q) => Math.hypot(q.x - i, q.y - j) <= q.r + 1)) continue;
+      if (d <= r - .5) { if (mine) own++; else if (v === WHITE) white++; else bad++; } else if (d > r + 1 && d <= r + 3) { ring++; out += mine; }
+      if (Math.abs(i - x) <= 1.5 && j - y > r + 1 && j - y <= r + 5) { below++; tail += mine; }
+    }
+    const all = own + white + bad, full = Math.PI * r * r; return all < full * .12 ? 0 : (own - bad - white * .3) / all - (ring && out / ring) - (below && tail / below * .4);
+  };
+  const seek = (k, r, spots, far, step = 1) => {
+    let best = null; for (const [cx, cy] of spots) for (let y = cy - far; y <= cy + far; y += step) for (let x = cx - far; x <= cx + far; x += step) {
+      if (x < 6 || y < 6 || x >= n - 6 || y >= n - 6 || near[k - 1][0][y * n + x] < (dim ? .03 : .08) || near[k - 1][1][y * n + x] > .5) continue;
+      const s = rate(k, x, y, r); if (s > (best?.s ?? .1) && !(dim && !marked(x, y) && !hide.some((q) => q && Math.hypot(q.x - x, q.y - y) < r))) best = { x, y, r, s };
+    }
+    return best;
+  };
+  // 표시 크기는 한 화면에서 모두 같다. 크기마다 온전히 보이는(위에 그려진) 것부터 놓고, 그 아래 가린 것은 그 둘레에서 찾는다. 가장 많이 찾고 가장 흐린 것도 뚜렷한 크기를 쓴다
+  const mid = n >> 1, rough = [1, 2, 3, 4].map((k) => seek(k, .0083 * n, [[mid, mid]], mid, 2)); let top = null;
+  for (const r of [.0074, .008, .0086, .0092].map((v) => v * n)) {
+    hide.fill(null); const bare = rough.map((q, i) => q && seek(i + 1, r, [[q.x, q.y]], 3));
+    // 동그라미 안에 다른 팀원 색이 많으면 아래에 깔린 것이다
+    const under = bare.map((q, i) => { let c = 0; if (q) for (let y = q.y - 7; y <= q.y + 7; y++) for (let x = q.x - 7; x <= q.x + 7; x++) { const v = kind[y * n + x]; if (v && v !== WHITE && v !== i + 1 && Math.hypot(x - q.x, y - q.y) < 7) c++; } return q ? c / 50 - q.s : 9; });
+    for (const i of [0, 1, 2, 3].sort((i, j) => under[i] - under[j])) { const spots = hide.flatMap((q) => (q ? [[q.x, q.y]] : [])), a = spots.length ? seek(i + 1, r, spots, Math.ceil(r * 2)) : null, b = bare[i] && seek(i + 1, r, [[bare[i].x, bare[i].y]], 3); hide[i] = (a?.s ?? 0) > (b?.s ?? 0) ? a : b; }
+    const seen = hide.flatMap((q) => (q?.s > .4 ? [q.s] : [])), sum = seen.length + Math.min(...seen); if (seen.some((v) => v > .5) && !(top?.sum >= sum)) top = { sum, all: [...hide] };
   }
-  if (!best) return null;
-  for (const e of [3, 1, .5]) for (let go = 0; go < 6; go++) { let top = best; for (const [a, b, c] of [[e, 0, 0], [-e, 0, 0], [0, e, 0], [0, -e, 0], [0, 0, e], [0, 0, -e]]) { const x = best.x + a, y = best.y + b, r = best.r + c, k = fits(x, y, r) ? cover(x, y, r, 1) : 0; if (k > top.k) top = { x, y, r, k }; } if (top === best) break; best = top; }
-  const gap = Math.max(5, best.r * .04), score = best.k - Math.max(cover(best.x, best.y, best.r - gap, 1), cover(best.x, best.y, best.r + gap, 1));
-  return score > .4 ? { x: best.x / n, y: best.y / n, r: best.r / n, score } : null;
+  // 못 찾은 번호는 흐린 색으로 한 번 더
+  const all = (top?.all ?? [null, null, null, null]).map((q) => (q?.s > .4 ? q : null)); all.forEach((q, i) => { hide[i] = q; });
+  if (all.includes(null)) { sort(DIM); near = wide(); dim = true; const r = all.find(Boolean)?.r ?? .0083 * n; for (const i of [0, 1, 2, 3, 0, 1, 2, 3]) if (!all[i]) { // 두 번 돈다: 뒤 번호 밑에 깔린 앞 번호도 찾게
+      const by = hide.flatMap((q) => (q ? [[q.x, q.y]] : [])), under = by.length ? seek(i + 1, r, by, Math.ceil(r)) : null; // 다른 팀원에게 붙어 깔린 것은 테두리만 보여 문턱을 낮춘다
+      let q = under?.s > .3 ? { ...under, s: Math.max(.41, under.s) } : null; if (!q) { q = seek(i + 1, r, [[mid, mid]], mid, 2); q &&= seek(i + 1, r, [[q.x, q.y]], 3); }
+      hide[i] = all[i] = q?.s > .4 ? q : null; if (all[i]) all[i].dim = true; } }
+  return all.flatMap((q, i) => (q?.s > .4 ? [{ no: i + 1, x: (q.x + .5) / n, y: (q.y + .5) / n, score: q.s, dim: !!q.dim }] : []));
 }
 // 둘레 평균(한 변 2r+1)
 function around(v, n, r) {

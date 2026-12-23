@@ -149,7 +149,8 @@ else {
     });
     // 유튜브는 어느 앱이 띄우는지 알려야 재생해 준다
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/embed/*'] }, (d, done) => done({ requestHeaders: { ...d.requestHeaders, Referer: 'https://com.devsworker.bokgi/' } }));
-    session.defaultSession.setPermissionRequestHandler((_, what, done) => done(['fullscreen', 'clipboard-sanitized-write'].includes(what)));
+    // 클립보드 읽기는 앱 화면(붙여넣기 버튼)만. 안에 띄운 유튜브에는 주지 않는다
+    session.defaultSession.setPermissionRequestHandler((_, what, done, d) => done(['fullscreen', 'clipboard-sanitized-write'].includes(what) || (what === 'clipboard-read' && d.isMainFrame && d.requestingUrl.startsWith(HOME))));
     const mac = process.platform === 'darwin', up = app.isPackaged && !process.env.CI ? updates() : null;
     const look = () => { if (app.isPackaged || process.env.BOKGI_SITE) lookAgain(up); };
     app.on('browser-window-focus', look); app.on('web-contents-created', (_, c) => c.on('did-navigate-in-page', look));

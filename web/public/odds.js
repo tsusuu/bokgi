@@ -1,5 +1,6 @@
 // 자기장 생존·승리 확률. 다음 원이 나올 수 있는 자리를 모두 늘어놓고, 실제 판에서 잰 생존율로 평균을 낸다. 화면(DOM)은 쓰지 않는다
 // 근거: 8km 맵(에란겔·미라마·태이고·론도) 스쿼드 경쟁전·일반전 248판의 팀 자리 14,968개 (2026-12-22, 다시 맞추는 법은 scripts/odds/README.md)
+import MODEL from './win.js';
 export const GAMES = 248, CELLS = 400;
 export const RADII = [1921, 1056, 634, 380, 247, 161, 104, 68]; // 페이즈마다 흰 원 반지름(m). 네 맵과 두 모드가 모두 같다
 // 생존(다음 원이 다 줄 때까지 한 명이라도 남음)의 로짓: 페이즈, 남은 인원(1~4명), 다음 원까지 거리(다음 원 반지름의 배수, 1.3까지)의 기울기
@@ -16,13 +17,17 @@ export function chance([x, y], n, men, next) {
   return { live: live / next.length, into, all: next.length };
 }
 // 자리마다 다른 몫: 건물, 마을, 도로, 비탈, 높이, 지난 교전으로 만든 20m 칸 점수(maps/<맵>_z.webp, 만드는 법은 scripts/odds/cells.py). 점수가 높을수록 1분 안에 쓰러진 사람이 많던 자리
-export const LAND = 408, WHY = ['건물', '큰 마을', '교전 잦던 곳', '교전 적던 곳', '높은 곳', '낮은 곳', '도로 근처'], WET = 128; // WHY는 why의 비트 차례
+export const LAND = 408, WHY = ['건물', '마을', '쓰러짐 많은 곳', '쓰러짐 적은 곳', '주변보다 높음', '주변보다 낮음', '도로 근처'], WET = 128; // WHY는 why의 비트 차례
 export function terrain(buf) {
   if (buf.byteLength !== LAND * LAND * 3) throw new Error('자리 지도 크기가 다름'); const score = new Int8Array(buf, 0, LAND * LAND * 2), why = new Uint8Array(buf, LAND * LAND * 2);
   return { score, why, wet: (x, y) => { const i = Math.floor(x / 20), j = Math.floor(y / 20); return i < 0 || j < 0 || i >= LAND || j >= LAND || (why[j * LAND + i] & WET) > 0; } };
 }
 // 자리만 보고, 흰 원이 나온 때부터 다음 원이 다 줄 때까지 팀이 살아남을 로짓: 페이즈, 인원, 칸 점수(1~3페이즈, 4페이즈부터). 원이 어디인지는 넣지 않는다
 const SPOT = { base: [1.416, 2.136, 1.442, .447, .23, .228, .305], men: [-1.522, -1.078, -.583, 0], land: [-1.487, -.729] };
+// 흰 원을 알 때: 원 중심까지 거리(원 반지름의 배수, 2까지)와 다음 원까지 이동할 거리의 기댓값(다음 원 반지름의 배수, 3까지)을 더한다. 1~2페이즈는 멀어도 생존이 줄지 않아 0
+const RING = { base: [1.399, 2.144, 1.815, 1.408, 1.462, .861, .92], men: [-1.443, -1.069, -.583, 0], land: [-1.229, -.641], off: [0, 0, -.255, -.771, -.934, 0, 0], move: [0, 0, 0, 0, -.172, -.725, -.735] };
+// 다음 원이 나왔을 때 그 안까지 가야 하는 거리의 평균(m)
+export const move = ([x, y], n, next) => next.reduce((s, [a, b]) => s + Math.max(0, Math.hypot(x - a, y - b) - RADII[n]), 0) / next.length;
 // 칸 점수를 물을 빼고 번지게 한다. wide: 번지는 폭(m). v: 점수(물은 NaN), thick: 둘레에 땅이 얼마나 있나(0~1)
 export function smooth(land, late, wide) {
   const step = wide < 100 ? 1 : 2, w = LAND / step, m = step * 20, sum = new Float32Array(w * w), on = new Float32Array(w * w);
@@ -33,12 +38,16 @@ export function smooth(land, late, wide) {
 }
 const ends = (s) => { const l = s.filter((c) => !Number.isNaN(c)).sort(); return { lo: l[Math.floor(l.length * .005)], hi: l[Math.floor(l.length * .995)] }; }; // 색의 양 끝. 아주 드문 값은 뺀다
 const logistic = (z) => 1 / (1 + Math.exp(-z));
-// 맵 전체의 생존 확률을 축구 히트맵처럼 번지게 한다. near: 있으면 좋은 자리를 이 원 안에서만 고른다(색은 그대로). 물은 NaN
+// 맵 전체의 생존 확률을 축구 히트맵처럼 번지게 한다. near: 있으면 좋은 자리를 이 원 안에서만 고른다(색은 그대로). circle: 흰 원. 있으면 원까지의 거리도 넣는다. 물은 NaN
 // s: 확률, best: 서로 떨어진 좋은 자리 셋(원 안이 거의 물이면 더 적다), lo·hi: 색의 양 끝, find: 자리의 칸(없으면 -1)
-export function heat(n, men, land, { wide = 160, near = null } = {}) {
-  const late = n > 3 ? 1 : 0, base = SPOT.base[n - 1] + SPOT.men[Math.min(4, men) - 1], { v, thick, w, m } = smooth(land, late, wide), s = v.map((c) => logistic(base + SPOT.land[late] * c)), at = (k) => [(k % w + .5) * m, (Math.floor(k / w) + .5) * m], best = [], far = near ? near.r * .35 : 1200;
+export function heat(n, men, land, { wide = 160, near = null, circle = null } = {}) {
+  const late = n > 3 ? 1 : 0, W = circle ? RING : SPOT, base = W.base[n - 1] + W.men[Math.min(4, men) - 1], { v, thick, w, m } = smooth(land, late, wide), at = (k) => [(k % w + .5) * m, (Math.floor(k / w) + .5) * m], best = [], far = near ? near.r * .35 : 1200;
+  // 거리의 몫은 중심에서 얼마나 떨어졌는지에만 달려 있어, 원 반지름의 1/20마다 한 번만 계산한다
+  const next = circle && nexts({ x: 0, y: 0, r: RADII[n - 1] }, n, { ranked: false }), rings = circle && Array.from({ length: 161 }, (_, i) => RING.off[n - 1] * Math.min(2, i / 20) + RING.move[n - 1] * Math.min(3, move([i / 20 * RADII[n - 1], 0], n, next) / RADII[n]));
+  const s = v.map((c, k) => { if (!circle) return logistic(base + W.land[late] * c); const [x, y] = at(k); return logistic(base + W.land[late] * c + rings[Math.min(160, Math.round(Math.hypot(x - circle.x, y - circle.y) / circle.r * 20))]); });
   while (best.length < 3) { let top = -1; for (let k = 0; k < s.length; k++) { if (Number.isNaN(s[k]) || thick[k] < .5 || (top >= 0 && s[k] <= s[top])) continue; const [x, y] = at(k); if ((near && Math.hypot(x - near.x, y - near.y) > near.r) || best.some((o) => Math.hypot(at(o)[0] - x, at(o)[1] - y) < far)) continue; top = k; } if (top < 0) break; best.push(top); } // 둘레 절반이 물인 작은 섬과 물가 끝은 추천하지 않는다
-  return { s, w, best, at, ...ends(s), find: (x, y) => { const k = Math.floor(y / m) * w + Math.floor(x / m); return x < 0 || y < 0 || x >= w * m || y >= w * m || Number.isNaN(s[k]) ? -1 : k; } };
+  const inside = circle && near ? s.filter((_, k) => { const [x, y] = at(k); return Math.hypot(x - near.x, y - near.y) <= near.r; }) : []; // 원을 알면 색의 위쪽 끝을 블루존 안에서 잡는다. 안 그러면 원 안이 모두 같은 빨강
+  return { s, w, best, at, ...ends(s), ...(inside.some((c) => c >= 0) ? { hi: ends(inside).hi } : {}), find: (x, y) => { const k = Math.floor(y / m) * w + Math.floor(x / m); return x < 0 || y < 0 || x >= w * m || y >= w * m || Number.isNaN(s[k]) ? -1 : k; } };
 }
 // 축구 히트맵 색: 낮은 곳은 옅은 파랑, 높을수록 초록, 노랑을 거쳐 진한 빨강. 지도가 비치게 옅다. 칸마다 한 점만 찍고, 늘일 때 브라우저가 부드럽게 잇는다
 // mid를 주면 그 값이 투명하고, 더 좋으면 노랑에서 빨강, 더 나쁘면 초록에서 파랑으로 멀어질수록 진하다
@@ -58,45 +67,148 @@ export function tint({ s, w }, lo, hi, mid) {
 export const share = ([x, y], n, next) => next.filter(([a, b]) => Math.hypot(x - a, y - b) <= RADII[n]).length / next.length;
 // 근거와 조건이 같은 판인지. 솔로·듀오, 작은 맵, 이벤트는 확률을 내지 않는다
 export const fair = (m) => /^squad/.test(m.mode) && ['competitive', 'official'].includes(m.type) && Math.abs((m.circles[0]?.r ?? 0) - RADII[0]) <= 3;
-// 리플레이의 승리 확률: 그 순간 살아 있는 팀을 서로 견준다. 앞은 1~4페이즈, 뒤는 5페이즈부터. men: 남은 인원, OFF: 흰 원 중심까지 거리(반지름의 배수, 2까지)의 몫으로 1, 2, 3, 4, 5페이즈부터(초반에는 작지만 있다), hp: 평균 체력, down: 기절, near·mid: 150m, 400m 안의 적, land: 칸 점수, wide: 팀이 퍼진 거리(100m). 만드는 법은 scripts/odds/win.py
-const OFF = [-.211, -.393, -.853, -.847, -.833], REPLAY = [{ men: [-1.948, -1.513, -.949, 0], hp: .554, down: -.268, kills: .163, near: -.411, mid: -.2, land: -.113, wide: -.156 }, { men: [-2.491, -1.817, -.902, 0], hp: .969, down: -.292, kills: .253, near: -.441, mid: -.183, land: -.107, wide: -.16 }];
-const mean = (l) => l.reduce((a, b) => a + b, 0) / l.length, spreadOf = (l, x, y) => Math.min(200, Math.sqrt(mean(l.map((p) => (p.x - x) ** 2 + (p.y - y) ** 2)))) / 100;
+// 승리 확률의 점수(로짓)는 모두 이 함수가 낸다. 가중치는 win.js: 층이 하나면 곧은 식, 여럿이면 신경망(사이마다 음수를 0으로), nets가 여럿이면 평균. 쌓인 판으로 새로 배우면 win.js만 바뀐다
+// v: 값의 이름과 수(뜻은 scripts/odds/README.md, 배우는 쪽은 scripts/odds/values.py). inputs의 `이름@1-4`는 그 페이즈에만, `이름@5-`는 5페이즈부터 값을 넣고 나머지는 0이다
+const ready = new Map();
+function compile(model) {
+  const inputs = model.inputs.map((s) => { const [k, at] = s.split('@'), [a, b] = at ? at.split('-') : ['1', '']; return { k, lo: +a, hi: at && b === undefined ? +a : +(b || 99) }; });
+  const nets = model.nets.map(({ mean: m, std, layers }) => ({ m, std, layers: layers.map(({ w, b }) => ({ w: Float64Array.from(w.flat()), b: Float64Array.from(b), out: new Float64Array(b.length) })) }));
+  if (nets.some((n) => n.layers[0].w.length !== inputs.length * n.layers[0].b.length)) throw new Error('승리 확률 가중치의 크기가 다름'); return { inputs, nets, x: new Float64Array(inputs.length) };
+}
+export function score(model, v, n) {
+  if (!ready.has(model)) ready.set(model, compile(model)); const { inputs, nets, x } = ready.get(model); let sum = 0;
+  for (let i = 0; i < x.length; i++) { const { k, lo, hi } = inputs[i]; x[i] = n < lo || n > hi ? 0 : v[k]; }
+  for (const { m, std, layers } of nets) {
+    let a = x; layers.forEach(({ w, b, out }, l) => { const c = b.length; out.set(b); for (let i = 0; i < a.length; i++) { const u = l ? Math.max(0, a[i]) : m ? (a[i] - m[i]) / std[i] : a[i]; if (u) for (let j = 0; j < c; j++) out[j] += u * w[i * c + j]; } a = out; }); sum += a[0];
+  }
+  return sum / nets.length;
+}
+// 확률을 올린 까닭: 옮기기 전의 값으로 하나씩 되돌렸을 때 점수가 얼마나 떨어지는지. 큰 차례
+const CAUSE = { circle: ['off'], foes: ['near', 'mid'], land: ['land'], hold: ['hold'], lone: ['lone', 'bare'] };
+const causes = (model, was, now, n) => { const top = score(model, now, n), gain = Object.fromEntries(Object.entries(CAUSE).map(([q, l]) => [q, top - score(model, { ...now, ...Object.fromEntries(l.filter((k) => k in was).map((k) => [k, was[k]])) }, n)])); return Object.keys(gain).filter((q) => gain[q] > .03).sort((p, q) => gain[q] - gain[p]); };
+const crew = (k) => ({ men1: k === 1 ? 1 : 0, men2: k === 2 ? 1 : 0, men3: k === 3 ? 1 : 0 });
+const mean = (l) => l.reduce((a, b) => a + b, 0) / l.length;
 const scoreAt = (land, late, p) => land.score[late * LAND * LAND + Math.max(0, Math.min(LAND - 1, Math.floor(p.y / 20))) * LAND + Math.max(0, Math.min(LAND - 1, Math.floor(p.x / 20)))] / 100;
-const placed = (o, x, y, near, mid, land) => OFF[Math.min(5, o.n) - 1] * Math.min(2, Math.hypot(x - o.c.x, y - o.c.y) / o.c.r) + o.w.near * Math.log1p(near) + o.w.mid * Math.log1p(mid) + o.w.land * land;
-// 한 순간의 모든 팀 [{ id, win, x, y }]과 히트맵에 쓸 값. land가 없으면 지형 몫만 뺀다. 첫 원이 나오기 전에는 null
+const away = (c, x, y) => Math.min(2, Math.hypot(x - c.x, y - c.y) / c.r), turfed = (part) => Math.log(part + .01); // 흰 원 중심까지(반지름의 배수, 2까지), 차지한 땅의 로그
+const DOTS = Array.from({ length: 240 }, (_, i) => { const d = Math.sqrt((i + .5) / 240), a = i * 2.399963; return [d * Math.cos(a), d * Math.sin(a)]; });
+// 가장 외딴 팀원: { i, gap(가장 가까운 팀원까지 m) }. 세 명 이상일 때만 본다. 100m부터 200m까지 승률이 차츰 떨어진다(3페이즈부터 0.6~0.7배쯤)
+export function loner(at) {
+  if (at.length < 3) return null;
+  return at.map((p, i) => ({ i, gap: Math.min(...at.flatMap((q, j) => (j === i ? [] : [Math.hypot(p.x - q.x, p.y - q.y)]))) })).reduce((a, b) => (b.gap > a.gap ? b : a));
+}
+const apart = (at) => Math.max(0, Math.min(1, ((loner(at)?.gap ?? 0) - 100) / 100));
+// 팀을 가까운 사람끼리 모두 이었을 때 가장 긴 선(m). 추천은 100m(지금 더 벌어져 있으면 그만큼)를 넘기지 않아, 뒤와 옆의 적에게 서로 도울 수 있게 한다
+const chain = (at) => { const rest = at.slice(1), on = at.slice(0, 1); let long = 0; while (rest.length) { let low = Infinity, k = 0; rest.forEach((p, i) => { for (const q of on) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d < low) { low = d; k = i; } } }); long = Math.max(long, low); on.push(...rest.splice(k, 1)); } return long; };
+const joined = (at, value) => { const most = Math.max(100, chain(at)); return (l) => (chain(l) > most + 1e-6 ? 0 : value(l)); };
+const alone = (l, p) => l.every((q) => q === p || (q.x - p.x) ** 2 + (q.y - p.y) ** 2 >= 10000);
+// 모든 팀의 자리를 재서 값 v, e(이길 몫), win, x·y(가운데), hold(땅)를 채운다. own: 자리와 상관없는 값
+function weigh(o, teams, land) {
+  const all = teams.flatMap((x, k) => x.l.map((p) => ({ x: p.x, y: p.y, k }))), held = new Array(teams.length).fill(0), late = o.n > 3 ? 1 : 0;
+  for (const [a, b] of DOTS) { const x = o.b.x + a * o.b.r, y = o.b.y + b * o.b.r; let low = Infinity, who = 0; for (const p of all) { const d = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y); if (d < low) { low = d; who = p.k; } } held[who]++; }
+  let sum = 0; const out = teams.map((t, k) => {
+    let near = 0, mid = 0, open = 0; for (const q of t.l) { let a = 0, b = 0, by = false; for (const p of all) { if (p.k === k) continue; const d = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y); if (d < 22500) a++; else if (d < 160000) b++; by ||= d < 40000; } if (by && alone(t.l, q)) open += 1 / t.l.length; near += Math.log1p(a) / t.l.length; mid += Math.log1p(b) / t.l.length; }
+    const v = { ...t, x: mean(t.l.map((p) => p.x)), y: mean(t.l.map((p) => p.y)), hold: held[k] / DOTS.length };
+    v.v = { ...t.own, near, mid, bare: open, lone: apart(t.l), off: away(o.c, v.x, v.y), hold: turfed(v.hold), land: land ? mean(t.l.map((p) => scoreAt(land, late, p))) : 0 };
+    sum += v.e = Math.exp(score(MODEL.replay, v.v, o.n)); return v;
+  });
+  for (const x of out) x.win = x.e / sum; return { teams: out, all: sum };
+}
+// 한 순간의 모든 팀 [{ id, win, x, y, l(자리마다 i는 사람) }]과 히트맵에 쓸 값. land가 없으면 지형 몫만 뺀다. 첫 원이 나오기 전에는 null
 export function rivals(m, t, land) {
   const n = m.phase(t)?.n, z = n && fair(m) && m.zone(t); if (!z) return null;
-  const o = { n, c: z.w ?? m.circles[n - 1], w: REPLAY[n > 4 ? 1 : 0] }, kills = new Map(); for (const k of m.kills) { if (k[0] > t) break; if (m.foe(k[1], k[3])) kills.set(m.team[k[1]], (kills.get(m.team[k[1]]) ?? 0) + 1); }
-  o.teams = m.teams.flatMap(({ id, members }) => { const live = members.filter((i) => m.alive(i, t)), l = live.map((i) => m.pos(i, t)).filter(Boolean); return l.length ? [{ id, l, x: mean(l.map((p) => p.x)), y: mean(l.map((p) => p.y)), own: o.w.men[Math.min(4, l.length) - 1] + o.w.hp * mean(l.map((p) => p.hp)) / 100 + o.w.down * live.filter((i) => m.down(i, t)).length + o.w.kills * Math.log1p(kills.get(id) ?? 0) }] : []; });
-  let all = 0; for (const x of o.teams) {
-    let near = 0, mid = 0; for (const y of o.teams) if (y !== x) for (const p of y.l) { const d = Math.hypot(p.x - x.x, p.y - x.y); if (d < 150) near++; else if (d < 400) mid++; }
-    x.own += o.w.wide * spreadOf(x.l, x.x, x.y); all += x.e = Math.exp(x.own + placed(o, x.x, x.y, near, mid, land ? mean(x.l.map((p) => scoreAt(land, n > 3 ? 1 : 0, p))) : 0));
-  }
-  for (const x of o.teams) x.win = x.e / all; return Object.assign(o, { all });
+  const c = z.w ?? m.circles[n - 1], o = { n, c, b: z.b ?? c }, kills = new Map(); for (const k of m.kills) { if (k[0] > t) break; if (m.foe(k[1], k[3])) kills.set(m.team[k[1]], (kills.get(m.team[k[1]]) ?? 0) + 1); }
+  const teams = m.teams.flatMap(({ id, members }) => { const live = members.filter((i) => m.alive(i, t)), l = live.flatMap((i) => { const p = m.pos(i, t); return p ? [{ i, x: p.x, y: p.y, hp: p.hp, down: m.down(i, t) }] : []; }); return l.length ? [{ id, l, own: { ...crew(l.length), hp: mean(l.map((p) => p.hp)) / 100, down: live.filter((i) => m.down(i, t)).length, kills: Math.log1p(kills.get(id) ?? 0) } }] : []; });
+  const left = teams.reduce((a, x) => a + x.l.length, 0); for (const x of teams) Object.assign(x.own, { phase: n, teams: Math.log(teams.length), left: Math.log(left) });
+  return Object.assign(o, weigh(o, teams, land));
 }
+// 고른 자리를 누가 맡을지: 한 명씩 고르면 서로 엇갈려 멀리 갈 수 있다. 확률은 누가 서든 같으니, 움직인 거리의 제곱을 더한 값이 가장 작게 나눈다(고르게 짧고 길이 엇갈리지 않음). 기절한 사람은 제자리
+// suit(사람, 자리): 그 사람에게 맡기면 좋은 만큼(0~1). 1이면 200m 걷는 것과 맞바꾼다
+function swap(at, to, reach, suit) {
+  const up = at.flatMap((p, i) => (p.down ? [] : [i])), far = (i, j) => { const d = Math.hypot(at[i].x - to[j].x, at[i].y - to[j].y); return d > reach + .001 ? Infinity : d * d - (suit ? suit(at[i], to[j]) * 40000 : 0); }; let low = Infinity, best = up;
+  const deal = (l, sum) => { if (sum === Infinity) return; if (l.length === up.length) { if (sum < low - 1e-6) { low = sum; best = l; } return; } for (const j of up) if (!l.includes(j)) deal([...l, j], sum + far(up[l.length], j)); };
+  deal([], 0); return at.map((p, i) => { const k = up.indexOf(i); return k < 0 ? to[i] : { ...p, x: to[best[k]].x, y: to[best[k]].y }; });
+}
+// 더 나은 포지션 찾기: 한 명씩 돌아가며 reach(m) 안의 자리로 옮겨 보고 value(자리들)가 오르면 옮긴다. 멀리 갈수록 조금 깎아, 별 차이가 없으면 가만히 있는다. ok(x, y, p): 갈 수 있는 자리인지
+export function search(at, value, reach, ok, suit) {
+  const to = at.map((p) => ({ ...p })), rate = (v) => Math.log(v / Math.max(1e-9, 1 - v)), cost = (p, q) => .1 * Math.hypot(p.x - q.x, p.y - q.y) / reach; let best = rate(value(to)), paid = 0;
+  for (let round = 0; round < 2; round++) for (let i = 0; i < to.length; i++) {
+    if (at[i].down) continue; const was = to[i], rest = paid - cost(at[i], was); let top = best - paid, pick = null;
+    for (const d of [0, 1 / 6, 1 / 3, 1 / 2, 2 / 3, 5 / 6, 1]) for (let a = 0; a < (d ? 12 : 1); a++) { const x = at[i].x + d * reach * Math.cos(a * Math.PI / 6), y = at[i].y + d * reach * Math.sin(a * Math.PI / 6); if (d && !ok(x, y, at[i])) continue; to[i] = { ...at[i], x, y }; const v = rate(value(to)), n = v - rest - cost(at[i], to[i]); if (n > top + 1e-9) { top = n; pick = { p: to[i], v }; } }
+    to[i] = pick?.p ?? was; if (pick) { best = pick.v; paid = rest + cost(at[i], pick.p); }
+  }
+  return swap(at, to, reach, suit);
+}
+const inside = (c, land) => (x, y, p) => !land?.wet(x, y) && (!c || Math.hypot(x - c.x, y - c.y) <= Math.max(c.r, Math.hypot(p.x - c.x, p.y - c.y))); // 물과 블루존 밖으로는 권하지 않는다
+// 땅의 굴곡으로 적에게 드러나는 정도: 400m 안의 적(가까울수록 무겁게) 중 볼 수 있는 몫. high: 높이 지도(mortar.js). 건물, 바위, 나무는 모른다
+// risk: 볼 수 있는 적이 많고 가까울수록 1에 가까운 위험. seen: 앉아 있을 때, hide: 15m 안에서 가장 덜 보이는 자리, peek: 15m 안에서 가장 잘 내다보이는 자리. 1분 안에 쓰러질 로짓이 SEEN*seen + HIDE*hide만큼 높았다(248판, scripts/odds/seen.py)
+// 사방이 트인 것만으로는 위험하지 않아, 적을 모르는 캡처에는 쓰지 않는다
+const SEEN = .13, HIDE = .29, STEPS = Array.from({ length: 8 }, (_, k) => [15 * Math.cos(k * Math.PI / 4), 15 * Math.sin(k * Math.PI / 4)]);
+export function sight(high, foes) {
+  const eyes = foes.map((f) => ({ x: f.x, y: f.y, z: high.height(f) + 1.6 })), done = new Map(), q = { x: 0, y: 0 };
+  const look = (x, y, body) => {
+    const z = high.height({ x, y }) + body; let all = 0, see = 0;
+    for (const f of eyes) {
+      const d = Math.hypot(f.x - x, f.y - y); if (d >= 400) continue; const w = 1 / (1 + d / 100); all += w; let open = true;
+      for (let k = 1; k < 28 && open; k++) { const u = k / 28; if (u * d < 8 || (1 - u) * d < 8) continue; q.x = f.x + (x - f.x) * u; q.y = f.y + (y - f.y) * u; open = high.height(q) < f.z + (z - f.z) * u; }
+      if (open) see += w;
+    }
+    return [all ? see / all : 0, see];
+  };
+  return ({ x, y }) => { const key = `${x},${y}`; if (!done.has(key)) { const [seen, eyes] = look(x, y, .9), round = STEPS.map(([a, b]) => look(x + a, y + b, 1.6)[0]); done.set(key, { seen, risk: eyes / (1 + eyes), hide: Math.min(seen, ...round), peek: Math.max(seen, ...round) }); } return done.get(key); };
+}
+// 복기: 적들이 그대로일 때 이 팀이 200m 안에서 어떻게 섰다면 더 높았을지. { was, now(옮긴 뒤의 팀), why: 확률을 올린 몫이 큰 차례 }
+// 전술 아이템(review.js의 tactics)이 위험한 자리에서 얼마나 든든한지, 0~1. 영서가 정한 규칙이고 기록에서 배운 값은 아니다: 연막 네 개면 1(M79는 두 개로 침), 방패와 긴급엄폐는 하나에 0.5
+export const armed = (k) => Math.min(1, (k.smoke + k.m79 * 2) / 4 + (k.shield + k.cover) / 2);
+// kit(i): 그 사람의 전술 아이템. 위험한 자리일수록 든든한 사람이 맡는다
+export function better(o, team, land, high, kit) {
+  const k = o.teams.findIndex((x) => x.id === team), was = o.teams[k]; if (!was || o.teams.length < 2) return null;
+  const at = (l) => weigh(o, o.teams.map((x, j) => (j === k ? { ...x, l } : x)), land).teams[k], see = high && sight(high, o.teams.flatMap((x, j) => (j === k ? [] : x.l.filter((p) => !p.down)))), risk = (l) => (see ? mean(l.map((p) => { const v = see(p); return SEEN * v.seen + HIDE * v.hide; })) : 0), fits = inside(o.b, land), bag = {};
+  // 드러나는 만큼 깎고, 15m 안에 숨을 곳이 지금보다 못한 자리(셋 중 하나까지는 봐준다)와 적이 있어도 내다볼 수 없는 자리(절벽 아래)로는 권하지 않는다
+  // 비탈이 0.3(17도쯤)보다 가파른 자리도 뺀다. 실제로 사람들은 거의 그보다 완만한 곳에 서 있었다
+  const steep = (x, y) => Math.hypot(high.height({ x: x + 10, y }) - high.height({ x: x - 10, y }), high.height({ x, y: y + 10 }) - high.height({ x, y: y - 10 })) / 20;
+  const cover = (x, y, p) => { if (steep(x, y) > Math.max(.3, steep(p.x, p.y))) return false; const a = see({ x, y }), b = see(p); return a.hide <= Math.max(1 / 3, b.hide) && a.peek >= Math.min(1 / 3, b.peek); };
+  const now = at(search(was.l, joined(was.l, (l) => { const w = at(l).win; return logistic(Math.log(w / (1 - w)) - risk(l)); }), Math.min(200, o.c.r), (x, y, p) => fits(x, y, p) && (!see || cover(x, y, p)), see && kit && ((p, q) => see(q).risk * (bag[p.i] ??= armed(kit(p.i))))));
+  // guard: 추천 위치에서 250m 안의 적 팀을 누가 맡는지. 가장 가까운 우리 팀원 i, 그 거리 d, 100m 안에서 돕는 인원 help, 적이 더 많으면 few. 수가 부족한 팀부터, 가까운 차례
+  const guard = o.teams.flatMap((x, j) => { if (j === k) return []; const [d, p] = now.l.flatMap((p) => x.l.map((q) => [Math.hypot(p.x - q.x, p.y - q.y), p])).reduce((a, b) => (b[0] < a[0] ? b : a)); const help = now.l.filter((q) => q !== p && !q.down && Math.hypot(p.x - q.x, p.y - q.y) < 100).length, men = x.l.filter((q) => !q.down).length; return d < 250 && men ? [{ id: x.id, men, i: p.i, d, help, few: men > help + 1 }] : []; }).sort((a, b) => b.few - a.few || a.d - b.d);
+  const hot = see && now.l.filter((p) => !p.down).sort((p, q) => see(q).risk - see(p).risk)[0]; // 추천 위치 중 가장 위험한 자리를 맡은 사람
+  return { was, now, guard, hot: hot && { i: hot.i, risk: see(hot).risk }, seen: see && [was.l, now.l].map((l) => ({ part: mean(l.map((p) => see(p).seen)), safe: l.filter((p) => see(p).hide <= 1 / 3).length })), why: causes(MODEL.replay, was.v, now.v, o.n) };
+}
+// 우리가 차지한 땅의 그림: 블루존 안에서 우리가 가장 가까운 칸을 칠한다. { x, y, side, img }
+export function turf(o, team, rgb) {
+  const w = 96, c = document.createElement('canvas'), g = (c.width = c.height = w, c.getContext('2d')), side = o.b.r * 2, all = o.teams.flatMap((x) => x.l.map((p) => ({ x: p.x, y: p.y, us: x.id === team }))), x0 = o.b.x - o.b.r, y0 = o.b.y - o.b.r; g.fillStyle = rgb;
+  for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) { const x = x0 + (i + .5) * side / w, y = y0 + (j + .5) * side / w; if (Math.hypot(x - o.b.x, y - o.b.y) > o.b.r) continue; let low = Infinity, us = false; for (const p of all) { const d = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y); if (d < low) { low = d; us = p.us; } } if (us) g.fillRect(i, j, 1, 1); }
+  return { x: x0, y: y0, side, img: c };
+}
+export const BETTER = { circle: '흰 원 중심에 가까움', foes: '가까운 적 감소', land: '덜 쓰러지는 지형', hold: '차지한 땅 증가', lone: '팀원 간격 감소' };
+export const good = (land, n, p) => scoreAt(land, n > 3 ? 1 : 0, p) < 0; // 유리한 자리: 실제 판에서 보통보다 덜 쓰러지던 칸
 // 히트맵: 지금 적들이 그대로일 때 이 팀이 그 자리에 있었다면 이길 확률. 맵 전체(size m)와, 흰 원 둘레를 더 잘게 나눈 것. 적의 수는 거리에 따라 서서히 세어 색에 금이 생기지 않게 한다
-// at(x, y): 그 자리 하나의 확률. 물과 맵 밖은 NaN. best: 가장 높은 자리(둘레 절반이 물인 작은 섬과 물가 끝은 뺀다)
-export function winMap(o, team, size, land) {
-  const me = o.teams.find((x) => x.id === team); if (!me) return null; const rest = o.all - me.e, foes = o.teams.flatMap((x) => (x === me ? [] : x.l)), late = o.n > 3 ? 1 : 0, soft = land && ((land.soft ??= [])[late] ??= smooth(land, late, 60));
+// at(x, y): 그 자리 하나의 확률. 물과 맵 밖은 NaN. best: 블루존 안에서 가장 높은 자리(둘레 절반이 물인 작은 섬과 물가 끝은 뺀다)
+export function winMap(o, team, size, land, fine = 102) { // fine: 한 변의 칸 수. 재생 중에는 성기게 해 느린 PC의 부담을 줄인다
+  const me = o.teams.find((x) => x.id === team); if (!me) return null; const rest = o.all - me.e, foes = o.teams.flatMap((x) => (x === me ? [] : x.l)), form = me.l.map((p) => [p.x - me.x, p.y - me.y]), dots = MODEL.replay.inputs.some((s) => s === 'hold' || (s.startsWith('hold@') && o.n >= parseInt(s.slice(5), 10))) ? DOTS.map(([a, b]) => { const x = o.b.x + a * o.b.r, y = o.b.y + b * o.b.r; return [x, y, foes.reduce((v, p) => Math.min(v, (p.x - x) ** 2 + (p.y - y) ** 2), Infinity)]; }) : [], far = o.b.r + Math.sqrt(dots.reduce((v, d) => Math.max(v, d[2]), 0)) + form.reduce((v, p) => Math.max(v, Math.hypot(...p)), 0), flat = Float64Array.from(dots.flat()), legs = Float64Array.from(form.flat()), solo = me.l.filter((p) => alone(me.l, p)).map((p) => [p.x - me.x, p.y - me.y]), v1 = { ...me.v }, late = o.n > 3 ? 1 : 0, soft = land && ((land.soft ??= [])[late] ??= smooth(land, late, 60));
   const at = (x, y) => {
     let near = 0, any = 0, v = 0; if (soft) { v = x < 0 || y < 0 || x >= soft.w * soft.m || y >= soft.w * soft.m ? NaN : soft.v[Math.floor(y / soft.m) * soft.w + Math.floor(x / soft.m)]; if (Number.isNaN(v)) return NaN; }
     for (const p of foes) { const dx = p.x - x, dy = p.y - y, q = dx * dx + dy * dy; if (q > 202500) continue; const d = Math.sqrt(q); any += Math.min(1, (450 - d) / 100); near += Math.max(0, Math.min(1, (180 - d) / 60)); }
-    const e = Math.exp(me.own + placed(o, x, y, near, Math.max(0, any - near), v)); return e / (e + rest);
+    let hold = 0; if (Math.hypot(x - o.b.x, y - o.b.y) < far) for (let i = 0; i < flat.length; i += 3) for (let j = 0; j < legs.length; j += 2) { const a = x + legs[j] - flat[i], b = y + legs[j + 1] - flat[i + 1]; if (a * a + b * b < flat[i + 2]) { hold++; break; } }
+    const open = solo.reduce((s, [p, q]) => s + (foes.some((f) => (f.x - x - p) ** 2 + (f.y - y - q) ** 2 < 40000) ? 1 : 0), 0);
+    v1.bare = open / me.l.length; v1.hold = turfed(hold / DOTS.length); v1.off = away(o.c, x, y); v1.near = Math.log1p(near); v1.mid = Math.log1p(Math.max(0, any - near)); v1.land = v; const e = Math.exp(score(MODEL.replay, v1, o.n)); return e / (e + rest);
   };
   const grid = (x0, y0, side, w) => {
     const s = new Float32Array(w * w), step = side / w; for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) s[j * w + i] = at(x0 + (i + .5) * step, y0 + (j + .5) * step);
     return { s, w, x: x0, y: y0, side };
   };
-  const parts = [grid(0, 0, size, 102)], half = o.c.r * 2.5; if (half * 3 < size) parts.push(grid(o.c.x - half, o.c.y - half, half * 2, 102));
-  let best = null; for (const { s, w, x, y, side } of parts) for (let k = 0; k < s.length; k++) if (s[k] > (best?.v ?? 0)) { const a = x + (k % w + .5) * side / w, b = y + (Math.floor(k / w) + .5) * side / w; if (!soft || soft.thick[Math.floor(b / soft.m) * soft.w + Math.floor(a / soft.m)] >= .5) best = { x: a, y: b, v: s[k] }; }
+  const parts = [grid(0, 0, size, fine)], half = o.c.r * 2.5; if (half * 3 < size) parts.push(grid(o.c.x - half, o.c.y - half, half * 2, fine));
+  let best = null; for (const { s, w, x, y, side } of parts) for (let k = 0; k < s.length; k++) if (s[k] > (best?.v ?? 0)) { const a = x + (k % w + .5) * side / w, b = y + (Math.floor(k / w) + .5) * side / w; if (Math.hypot(a - o.b.x, b - o.b.y) <= o.b.r && (!soft || soft.thick[Math.floor(b / soft.m) * soft.w + Math.floor(a / soft.m)] >= .5)) best = { x: a, y: b, v: s[k] }; }
   const usual = parts[0].s.filter((v) => !Number.isNaN(v)).sort(); return { parts, at, best, mid: usual[usual.length >> 1], ...ends(Float32Array.from(parts.flatMap((p) => [...p.s]))) }; // mid: 맵의 보통 자리. 적도 원도 멀어 견줄 것이 없는 곳이 이 값이다
 }
 // 캡처의 승리 확률: 적의 자리는 모르고 남은 사람 수(left, 우리 포함), 우리 인원과 자리, 지형, 원만 안다. circle이 없으면 그 페이즈의 보통 거리(usual)로 본다
-const SHOT = { base: 1.343, share: 2.073, left: .526, men: [-.108, -.649, -.478, 0], off: [-.182, -.286, -.462, -.567, -.661], usual: [1.21, 1.16, .9, .94, .96], part: [{ land: -.185, wide: -.14 }, { land: -.148, wide: .088 }] };
+const USUAL = [1.21, 1.16, .9, .94, .96];
 export const CROWD = [56, 47, 41, 34, 24, 16, 11]; // 페이즈마다 남은 사람 수의 가운데 값
-export function guess({ n, men, left, at, circle, land }) {
-  if (left <= men) return 1; const k = Math.min(5, n) - 1, w = SHOT.part[n > 4 ? 1 : 0], l = at.map(([x, y]) => ({ x, y })), x = mean(l.map((p) => p.x)), y = mean(l.map((p) => p.y));
-  return logistic(SHOT.base + SHOT.share * Math.log(men / left) + SHOT.left * Math.log(left) + SHOT.men[Math.min(4, men) - 1] + SHOT.off[k] * (circle ? Math.min(2, Math.hypot(x - circle.x, y - circle.y) / circle.r) : SHOT.usual[k]) + w.land * mean(l.map((p) => scoreAt(land, n > 3 ? 1 : 0, p))) + w.wide * spreadOf(l, x, y));
+const shot = ({ n, men, left, circle, land }, l) => ({ ...crew(men), share: Math.log(men / left), left: Math.log(left), phase: n, off: circle ? away(circle, mean(l.map((p) => p.x)), mean(l.map((p) => p.y))) : USUAL[Math.min(5, n) - 1], land: mean(l.map((p) => scoreAt(land, n > 3 ? 1 : 0, p))), lone: apart(l) });
+export const guess = (o) => (o.left <= o.men ? 1 : logistic(score(MODEL.shot, shot(o, o.at), o.n))); // o: { n, men, left, at: [{ x, y }], circle, land }
+// 캡처: 200m 안에서 어떻게 서면 더 높은지. 적을 모르니 원, 지형, 외딴 팀원만 본다
+export function advise(o, area) {
+  if (o.left <= o.men) return null; const at = search(o.at, joined(o.at, (l) => guess({ ...o, at: l })), Math.min(200, o.circle?.r ?? 200), inside(area, o.land));
+  return { at, was: guess(o), win: guess({ ...o, at }), why: causes(MODEL.shot, shot(o, o.at), shot(o, at), o.n) };
 }
 // 복기: 페이즈마다 흰 원이 다 줄고 다음 원이 나올 때 한 팀의 생존·승리 확률
 export function outlook(m, team, land) {
