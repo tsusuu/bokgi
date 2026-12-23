@@ -3,7 +3,7 @@ import { MAPS } from './review.js';
 
 // 이 사람의 스쿼드(TPP) 경쟁전을 판마다 make(Match, 번호)로 줄인 값. kind와 v는 digest와 같다. 반환: { list } 또는 { failed: 까닭 }
 export async function mine(find, name, kind, v, make, { signal, step, front }) {
-  const r = await find.starred(name); if (!r.id) return { failed: r.none ? '없는 닉네임' : r.wait ? `검색 한도, ${r.wait}초 후 다시` : '검색 실패' };
+  const r = await find.starred(name); if (!r.id) return { failed: r.none ? '없는 닉네임' : r.hidden ? '매치 기록 비공개' : r.wait ? `검색 한도, ${r.wait}초 후 다시` : '검색 실패' };
   const ids = (await find.past(r.id)).filter((g) => g.info.type === 'competitive' && g.info.mode === 'squad' && !g.thin).map((g) => g.id); // tier.js와 같은 매치
   return { list: await find.digest(kind, v, r.id, ids, make, { signal, step, ready: front }) };
 }

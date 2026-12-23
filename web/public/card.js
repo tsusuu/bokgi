@@ -3,7 +3,7 @@ import { info } from './pack.js';
 import { NAME } from './names.js';
 
 const W = 1000, PAD = 48, ROW = 58, TOP = 356, C = { field: '#1b292d', line: '#3d545a', ink: '#edf2ee', dim: '#a3b7b5', ours: '#ffd23f' };
-const text = (px, w = 500) => `${w} ${px}px "Pretendard Variable", "IBM Plex Sans KR", system-ui, sans-serif`, num = (px) => `700 ${px}px "Barlow Condensed", "Pretendard Variable", sans-serif`;
+const text = (px, w = 500) => `${w} ${px}px "UI Sans", "Pretendard Variable", "IBM Plex Sans KR", system-ui, sans-serif`, num = (px) => `700 ${px}px "Barlow Condensed", "UI Sans", "Pretendard Variable", sans-serif`;
 
 // m: 상세 전적(pack이나 Match), team: 그릴 팀
 export function summary(m, team) {

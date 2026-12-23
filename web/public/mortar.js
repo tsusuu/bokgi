@@ -126,7 +126,7 @@ export function mortar(root, map = READY[0], lost = () => {}) {
     g.setLineDash([]); tip();
     if (miss) hit(px, py, 5); point(ax, ay, 4, BLUE); point(tx, ty, 4, RED);
     // 글자는 선 가운데의 위쪽. 선을 가리지 않게 상자 크기만큼 옆으로 밀고, 화면 밖으로 나가지 않게 한다
-    const face = "'Pretendard Variable', 'IBM Plex Sans KR', sans-serif", f1 = `700 20px ${face}`;
+    const face = "'UI Sans', 'Pretendard Variable', 'IBM Plex Sans KR', sans-serif", f1 = `700 20px ${face}`;
     g.font = f1; const tw = g.measureText(big).width + 18;
     const th = 30, nx = uy <= 0 ? uy : -uy, ny = uy <= 0 ? -ux : ux, side = ny > 0 ? -1 : 1, off = Math.abs(nx) * tw / 2 + Math.abs(ny) * th / 2 + 12;
     const cx = Math.max(tw / 2 + 8, Math.min(w - tw / 2 - 8, (ax + bx) / 2 + nx * side * off)), cy = Math.max(th / 2 + 8, Math.min(hh - th / 2 - 8, (ay + by) / 2 + ny * side * off));

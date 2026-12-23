@@ -1,6 +1,6 @@
 // 앱이 PC(IndexedDB)에 남긴 매치. 받은 것은 배그에서 지워진 뒤(14일)에도 남는다. 여러 매치를 모아 보는 화면은 digest로 읽는다.
 // row:<판>:<계정> 목록 한 줄 · pack:<판> 상세 전적(gzip) · <종류>:<판>:<계정> digest가 남긴 계산 결과
-import { Match } from './review.js';
+import { Match, paced, rest } from './review.js';
 
 // 한 번 연 판은 저절로 지우지 않는다(판당 약 0.15MB). 사람이 설정에서 오래된 것을 지운다(packs, drop)
 const db = new Promise((ok, no) => { const r = indexedDB.open('bokgi', 1); r.onupgradeneeded = () => r.result.createObjectStore('kept'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -33,7 +33,8 @@ export async function digest(kind, v, account, ids, make, { signal, ready, step 
       step?.(n, todo.length); await ready?.(); if (signal?.aborted) break;
       const p = await unpack(id), i = p?.players.findIndex((x) => x.a === account) ?? -1;
       if (i < 0) continue;
-      try { old = { v, of: make(new Match(p), i) }; } catch (e) { console.error(e); continue; }
+      await rest(); // 압축을 풀어 읽은 일과 같은 프레임에 잇달아 하지 않는다
+      try { const m = new Match(); await paced(m.read(p)); old = { v, of: make(m, i) }; } catch (e) { console.error(e); continue; }
       await save(k, old);
     }
     if (signal?.aborted) break;

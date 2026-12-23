@@ -18,10 +18,10 @@ const BOOST = { Item_Boost_EnergyDrink_C: 40, Item_Boost_PainKiller_C: 60, Item_
 // 대회 순위 점수(SUPER 규정). 킬은 1점
 export const PLACE = [10, 6, 5, 4, 3, 2, 1, 1];
 
-// 무거운 계산은 조금씩 나눠 할 수 있게 만든 것(function*)이 있다. run: 한 번에 끝까지, paced: 2ms마다 화면에 자리를 내주며 끝까지. 답은 같다
+// 무거운 계산은 조금씩 나눠 할 수 있게 만든 것(function*)이 있다. run: 한 번에 끝까지, paced: 2ms마다 화면에 자리를 내주며 끝까지(on이 거짓이 되면 그만두고 undefined). 답은 같다
 export const run = (g) => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
-const rest = () => globalThis.scheduler?.yield?.() ?? new Promise((ok) => { setTimeout(ok); });
-export async function paced(g) { for (let end = performance.now() + 2; ;) { const r = g.next(); if (r.done) return r.value; if (performance.now() > end) { await rest(); end = performance.now() + 2; } } }
+export const rest = () => globalThis.scheduler?.yield?.() ?? new Promise((ok) => { setTimeout(ok); });
+export async function paced(g, on = () => true) { for (let end = performance.now() + 2; ;) { const r = g.next(); if (r.done) return r.value; if (performance.now() > end) { await rest(); if (!on()) return; end = performance.now() + 2; } } }
 
 // new Match(판), 또는 나눠서: const m = new Match(); await paced(m.read(판))
 export class Match {
@@ -208,8 +208,9 @@ export function boarded(m, [at, x, y]) {
 }
 // 판 전체의 교전. 팀마다 묶은 것(fights)에서 같은 싸움을 한 번만 남긴다: 우리 팀이 본 것, 기록이 많은 것, 이긴 쪽이 본 것 순.
 // 앞에서 남긴 교전에 없는 기절·킬이 있거나 절반 넘게 새 기록이면 다른 교전이다
-export function brawls(m, team, fs = fights(m, team)) {
-  const seen = new Set(), key = (e) => `${e.k} ${e.t} ${e.a} ${e.v}`, rest = m.teams.filter((x) => x.id !== team).flatMap((x) => fights(m, x.id, team)).sort((a, b) => b.ev.length - a.ev.length || (b.down - b.dead) - (a.down - a.dead));
+export function* brawls(m, team, fs) {
+  const seen = new Set(), key = (e) => `${e.k} ${e.t} ${e.a} ${e.v}`, rest = []; for (const x of m.teams) if (x.id !== team) rest.push(...yield* fighting(m, x.id, team));
+  rest.sort((a, b) => b.ev.length - a.ev.length || (b.down - b.dead) - (a.down - a.dead));
   return [...fs, ...rest].filter((f) => {
     if (f.small) return false;
     const fresh = f.ev.filter((e) => !seen.has(key(e))); if (f.team !== team && !fresh.some((e) => e.k !== 'hit') && fresh.length * 2 <= f.ev.length) return false;

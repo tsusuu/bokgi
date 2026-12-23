@@ -96,7 +96,7 @@ export default async function tier(root, { h, seg, icon, mapName, find, front, s
   async function read() {
     const name = who, now = view; games = null; note = name ? '불러오는 중' : '닉네임 검색 뒤 내 기록과 비교'; draw(); if (!name) return;
     const r = await find.starred(name), on = () => !signal.aborted && who === name && view === now; if (!on()) return;
-    if (!r.id) { note = r.none ? '없는 닉네임' : r.wait ? `검색 한도, ${r.wait}초 후 다시` : '검색 실패'; return draw(); }
+    if (!r.id) { note = r.none ? '없는 닉네임' : r.hidden ? '매치 기록 비공개' : r.wait ? `검색 한도, ${r.wait}초 후 다시` : '검색 실패'; return draw(); }
     const ids = (await find.past(r.id)).filter((g) => g.info.type === 'competitive' && g.info.mode === 'squad' && !g.thin).map((g) => g.id), kinds = now === 'duel' && new Uint8Array(await unpack('maps/kinds.webp')), got = await find.digest(...(kinds ? ['duel', 1, r.id, ids, (m, i) => fought(m, i, kinds)] : ['held', 1, r.id, ids, carried]), { signal, ready: front }); if (!on()) return;
     games = got; note = ''; draw();
   }

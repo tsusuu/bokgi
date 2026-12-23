@@ -2,11 +2,12 @@
 import { SPOTS } from './spots.js';
 import { gcoinPlan, gcoinRate, PACKS, MAX_COIN } from './gcoin.js';
 import { fit, tierOf, bandOf, climb, forecast, bell, levers, TOP } from './rp.js';
-import { PLACE, MAPS } from './review.js';
+import { PLACE, MAPS, paced } from './review.js';
 import { READY, N, ground as chart, heights, unpack } from './mortar.js';
 import { MID, extend, jump, FAR, KEYS, SKY, SKIES, sooner } from './flight.js';
 import { RADII, CROWD, GAMES, LAND, WHY, BETTER, advise, good, heat, move, nexts, share, terrain, tint } from './odds.js';
 import { WHYS } from './deaths.js';
+import { PUB } from './pack.js';
 import { pace, roads, byCar, onFoot, SPEED, TIERS } from './drive.js';
 
 const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -44,9 +45,9 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
   }
   const badge = (kind, car) => kind === 'fix' && !car ? svg('svg', { viewBox: '-11 -11 22 22', 'aria-hidden': 'true' }, svg('rect', { x: -8, y: -6, width: 16, height: 12, rx: 3, fill: '#4fd6ff' })) : svg('svg', { viewBox: car ? '-19 -12 38 24' : kind === 'busy' || kind === 'quiet' ? '-18 -18 36 36' : '-11 -11 22 22', 'aria-hidden': 'true' }, ...mark(kind, car && [car], kind === 'busy' || kind === 'quiet' ? null : 0.65));
 
-  // ── 봇이 모은 자료 ── 한 시간 동안 다시 묻지 않는다. 못 받으면 예전 것이나 앱에 든 것(SPOTS)을 쓴다
-  let info = box('toolsNow', null), asked = null, bad = null; // bad: 자료를 못 받았을 때 서버의 답
-  const load = () => (asked ??= info && Date.now() - info.at < HOUR ? Promise.resolve() : find.now().then((r) => { if (r.maps) localStorage.toolsNow = JSON.stringify(info = { ...r, at: Date.now() }); else { asked = null; bad = r; } }));
+  // ── 봇이 모은 자료 ── 다시 물을 때는 find.js의 share가 정한다. 켜자마자 지난번 것으로 그리고, 못 받으면 예전 것이나 앱에 든 것(SPOTS)을 쓴다
+  let info = box('toolsNow', null), asked = null; if (info?.v !== PUB) info = null; let bad = null; // bad: 자료를 못 받았을 때 서버의 답
+  const load = () => (asked ??= find.now().then((r) => { if (!r.maps) return void (bad = r); const s = JSON.stringify({ ...r, v: PUB }); if (!info || s !== localStorage.toolsNow) { info = JSON.parse(s); localStorage.toolsNow = s; } }).finally(() => { asked = null; }));
   const weeks = () => { const l = info?.weeks ?? [], now = Date.now(); return l.filter((w, i) => !l[i + 1] || l[i + 1].start > now); };
   const lead = (maps) => [...new Set([...info?.ranked ?? [], ...maps])]; // 경쟁전 맵이 먼저, 그다음 그 주의 일반전 맵
   const names = () => { const has = Object.keys(places).filter((m) => SPOTS[m] || (info?.maps[m] && spotsOf(m).length)), first = lead(weeks()[0]?.maps ?? []); return [...first.filter((m) => has.includes(m)), ...has.filter((m) => !first.includes(m))]; };
@@ -65,6 +66,8 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     goal: ['목표 티어', '#f7b52c', 'M5 2h2v20H5zM8 3h12l-3 5 3 5H8z', goals],
     table: ['점수 기준표', '#7fb4ff', 'M3 13h4v8H3zM10 8h4v13h-4zM17 3h4v18h-4z', { to: () => 'rp' }],
     top: ['랭킹', '#ffb86b', 'M3 7l5 4 4-7 4 7 5-4-2 11H5zM5 19h14v2H5z', (at) => { ladder(at); }],
+    meta: ['전체 통계', '#8fe3b4', 'M3 3h2.500v15.500H21V21H3zM8 11h3v6H8zM12.500 7h3v10h-3zM17 13h3v4h-3z', { to: () => 'meta' }],
+    vs: ['즐겨찾기 비교', '#ffc4a3', 'M7.500 3a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM16.500 3a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM2 20c0-4.500 2.200-8 5.500-8 1.300 0 2.400.5 3.300 1.400V20zM13.200 13.400c.9-.9 2-1.400 3.300-1.400 3.300 0 5.500 3.500 5.500 8h-8.800z', { to: () => 'vs' }],
     mortar: ['박격포', '#a5d86b', 'M3 19h18v2H3zM14.500 3l4 2.300-6.600 11.200H15V18H5v-1.500h2.900zM5.500 3.500l1 2 2 1-2 1-1 2-1-2-2-1 2-1z', (at) => at.append(guns())],
     drop: ['낙하지점', '#69d2e7', 'M12 2C6 2 2 6 2 11h20c0-5-4-9-10-9zM3 12l8 6h2l8-6h-2l-7 4.500L5 12zM10 19h4v3h-4z', landing],
     zone: ['자기장 생존율', '#ffb155', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 4.500a7.500 7.500 0 1 1 0 15 7.500 7.500 0 0 1 0-15zM14 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', zones],
@@ -92,6 +95,8 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
       if (!at) { if (held.parentNode !== g) g.append(held); } else if (at !== held) at[held.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_FOLLOWING ? 'after' : 'before'](held);
     };
     const often = group('자주 쓰는 기능'), rest = group('다른 기능'), lab = group('놀이터 · 실험실'); lab.classList.add('lab');
+    // 별은 마우스를 올릴 때만 보인다. 누르면 모두 보인다
+    let picking = false; const picker = h('button.btn.picker', { 'aria-pressed': false, onclick: () => { picking = !picking; picker.setAttribute('aria-pressed', picking); picker.textContent = picking ? '완료' : '자주 쓰는 기능 고르기'; picker.parentNode.classList.toggle('picking', picking); } }, '자주 쓰는 기능 고르기');
     const fill = () => { const lists = split(), some = lists[0].length > 0; [often, rest, lab].forEach((g, i) => g.replaceChildren(...(some || g === lab ? [h('h2', {}, g.getAttribute('aria-label'))] : []), ...lists[i].map((id) => tile(id, !i)))); often.hidden = !some; lab.hidden = !lists[2].length; };
     const mark = (id) => { const [on] = sorted(); localStorage.tools = JSON.stringify(on.includes(id) ? on.filter((x) => x !== id) : [...on, id]); swap(() => { fill(); document.querySelector(`[data-id=${id}] .star`)?.focus(); }); };
     const tile = (id, on) => { const [name, color, d, run] = APPS[id]; return h('.tile', { 'data-id': id, style: `--k:${color}`, draggable: 'true', ondragstart: (e) => { held = e.currentTarget; e.dataTransfer.setData('x-tool', id); e.dataTransfer.effectAllowed = 'move'; setTimeout(() => held?.classList.add('held')); }, ondragend: () => { held = null; fill(); } }, h('button.shot', { onclick: (e) => enter(e.currentTarget, run.to ? run.to() : `tools/${id}`) }, h('.pic'), art(d), h('b', {}, name)), h('button.star', { 'aria-label': `${name} 자주 쓰는 기능`, 'aria-pressed': on, title: on ? '자주 쓰는 기능 해제' : '자주 쓰는 기능', onclick: () => mark(id) })); };
@@ -99,7 +104,7 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     mapRow(maps); const old = info; load().then(() => { if (info !== old) mapRow(maps); });
     return swap(() => {
       if (location.hash !== '#tools') return;
-      app.replaceChildren(hub(nav(), h('.home.kit-home', {}, title('tools'), maps, often, rest, lab)));
+      app.replaceChildren(hub(nav(), h('.home.kit-home', {}, title('tools'), maps, picker, often, rest, lab)));
       scrollTo(0, 0); rise([...maps.querySelectorAll('.shot'), ...often.querySelectorAll('.tile'), ...rest.querySelectorAll('.tile'), ...lab.querySelectorAll('.tile')]);
     });
   }
@@ -145,18 +150,15 @@ export function toolbox({ h, svg, blank, calm, swap, rise, enter, hub, app, titl
     ));
   }
   // 아시아 경쟁전 상위 500위. 누르면 그 사람의 매치 목록. 나와 즐겨찾기는 색을 넣고 맨 위에 한 번 더 보인다
-  let top = null;
   async function ladder(at) {
     at.replaceChildren(h('p.dim', {}, '불러오는 중'));
-    if (!(top && Date.now() - top.got < 600_000)) {
-      const r = await find.board();
-      if (!r.rows) return void at.replaceChildren(h('p.dim', {}, r.wait ? `${r.wait}초 후 다시` : trouble('불러오기 실패', 8, r)));
-      if (!r.rows.length) return void at.replaceChildren(h('p.dim', {}, '순위 수집 중'));
-      top = { ...r, got: Date.now() };
-    }
+    const top = await find.board();
+    if (!top.rows) return void at.replaceChildren(h('p.dim', {}, top.wait ? `${top.wait}초 후 다시` : trouble('불러오기 실패', 8, top)));
+    if (!top.rows.length) return void at.replaceChildren(h('p.dim', {}, '순위 수집 중'));
     const us = new Set([find.mine(), ...find.stars()]), num = (v) => v.toLocaleString('ko-KR'), per = (a, b, d) => (b ? (a / b).toFixed(d) : '-');
     const row = ([rank, name, rp, games, wins, dmg, kills]) => h(`button.${us.has(name) ? 'us' : 'they'}`, { 'data-n': name.toLowerCase(), onclick: () => { location.hash = `p/${encodeURIComponent(name)}`; } }, h('i', {}, rank), h('b', {}, name), ...[num(rp), num(games), games ? `${per(wins * 100, games, 1)}%` : '-', num(dmg), per(kills, games, 2)].map((v) => h('span', {}, v)));
-    const list = h('div', {}, top.rows.map(row)), pinned = h('.pinned', {}, top.rows.filter((r) => us.has(r[1])).map(row)), none = h('p.none', { hidden: true, role: 'status' }, '500위 안에 없음');
+    const all = await paced((function* () { const l = []; for (const r of top.rows) { l.push(row(r)); yield; } return l; })()); // 500줄을 한 번에 만들면 화면이 멈춘다
+    const list = h('div', {}, all), pinned = h('.pinned', {}, top.rows.filter((r) => us.has(r[1])).map(row)), none = h('p.none', { hidden: true, role: 'status' }, '500위 안에 없음');
     const only = (e) => { const v = e.target.value.trim().toLowerCase(); let n = 0; for (const el of list.children) n += !(el.hidden = !el.dataset.n.includes(v)); pinned.hidden = !!v; none.hidden = n > 0; };
     at.replaceChildren(h('.ladder', {}, h('.lookup', {}, h('input', { type: 'search', placeholder: '닉네임', 'aria-label': '랭킹에서 닉네임 찾기', spellcheck: 'false', oninput: only }), h('small', {}, `아시아 스쿼드 · ${new Date(top.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })} 기준`)),
       h('.cols', {}, ['순위', '닉네임', '점수', '판', '승률', '평균 딜량', '판당 킬'].map((t) => h('span', {}, t))), pinned, list, none));

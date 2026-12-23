@@ -1,11 +1,12 @@
 // PC 앱의 닉네임 검색. 판 기록은 앱이 배그에서 바로 받아(desktop/main.cjs가 이어 준다) 추리고, 추린 것은 PC에 남긴다
-import { packer, info, PACK } from './pack.js';
+import { packer, info, PACK, PUB } from './pack.js';
 import { eachEvent } from './stream.js';
 import { trend, unseen } from './rp.js';
 import { Match, killers } from './review.js';
 import { load, save, unpack, packed, past, digest, zip, dump, restore as unload, packs, drop } from './kept.js';
 export { packed, past, digest, packs };
 import { deaths } from './deaths.js';
+import { habit, habits as team } from './stats.js';
 
 const post = async (path, body) => {
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
@@ -110,8 +111,26 @@ export async function myGames(name, on) {
 }
 // 그 매치들에서 죽은 상황 [{ id, why: [이름표] }]. 상세 전적을 받아 둔 매치만
 export const whys = (account, ids, on) => digest('why', 1, account, ids, (m) => ({ why: [...new Set(deaths(m, account).flatMap((d) => d.why))] }), { ready: front, signal: { get aborted() { return !on(); } } });
-export const level = () => post('/app/level');
-export const rp = async () => { const r = await post('/app/level', { rp: 1 }); return r.rp ?? { failed: 404, ...r }; }; // 점수 기준표
+// 상세 전적의 양각과 미사용 소모품: 이 매치와 그전 매치(같은 종류·모드) 30개까지. 웹의 /api/habits와 같은 모양. out: 상세 전적, signal: 화면을 떠나면 멈춤
+export async function habits(out, account, signal) {
+  const me = out.players.find((p) => p.a === account); if (!me) return [];
+  const squad = out.players.filter((p) => p.t === me.t).map((p) => p.a), ids = (await past(account, [out.id])).filter((g) => !g.thin && g.at < out.at && g.info.type === out.type && g.info.mode === out.mode).slice(0, 29).map((g) => g.id);
+  return [team(await digest('habit', 1, account, [out.id, ...ids], habit, { signal, ready: front }), squad)];
+}
+// 모두에게 같은 값. 서버가 때마다 만들어 둔 것을 받아 PC에 두고, 그동안은 다시 묻지 않는다. 물을 때는 가진 것을 모두 한 번에 확인해 바뀐 것만 받는다
+const SHARED = ['now', 'level', 'rp', 'board', 'streamers'], got = {}, hour = 3600_000; // got: { at: 서버가 만든 때, data, seen: 확인한 때 }
+let line = Promise.resolve(); // 동시에 물어도 차례로 하나씩
+const share = (kind) => (line = line.catch(() => {}).then(async () => {
+  const k = (x) => `pub:${PUB}:${x}`, now = Date.now(); for (const x of SHARED) got[x] ??= await load(k(x));
+  const old = got[kind], age = old ? Math.abs(now - old.seen) : Infinity;
+  if (age < hour && (kind !== 'board' || age < hour / 6 || now < old.data.at + 2 * hour)) return old.data; // 랭킹은 봇이 2시간마다 새로 읽는다. 그때가 지나면 10분마다 확인
+  const ask = SHARED.filter((x) => x === kind || got[x]), r = await post('/app/level', { have: Object.fromEntries(ask.map((x) => [x, got[x]?.at ?? 0])) });
+  if (!r.have) return old?.data ?? r; // 못 물었으면 가진 것을 쓰고 다음에 다시 묻는다
+  for (const x of ask) { got[x] = { ...(r.have[x] ?? got[x]), seen: now }; save(k(x), got[x]); }
+  return got[kind].data;
+}));
+export const level = () => share('level'), now = () => share('now'), streamers = () => share('streamers'), board = () => share('board'); // 티어별 평균, 편의기능 자료, 스스로 등록한 스트리머, 아시아 경쟁전 상위 500위
+export const rp = async () => { const r = await share('rp'); return r.rp ?? { failed: 404, ...r }; }; // 점수 기준표
 // 경쟁전마다 내 시작 점수와, 상대 가운데 서버가 점수를 아는 사람들의 점수 [{ at, mine, all, of: 상대 수 }]. list: brief들, points: 검색 결과의 점수 기록.
 // 상대 점수는 판이 끝나고 몇 시간에 걸쳐 모이므로 12시간이 지난 것만 PC에 남긴다
 export async function met(list, points = []) {
@@ -123,9 +142,6 @@ export async function met(list, points = []) {
   }
   return out;
 }
-export const now = () => post('/app/level', { now: 1 }); // 편의기능 자료
-export const streamers = () => post('/app/level', { streamers: 1 }); // 스스로 등록한 스트리머
-export const board = () => post('/app/level', { board: 1 }); // 아시아 경쟁전 상위 500위
 // 디스코드 로그인(오른쪽 위 버튼). 열쇠는 이 앱에만 있고 서버는 해시만 안다. { key, name, pubg }
 export const linked = () => box('link', null);
 export const keep = (l) => { if (l) localStorage.link = JSON.stringify(l); else localStorage.removeItem('link'); };

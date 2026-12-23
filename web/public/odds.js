@@ -223,10 +223,11 @@ export function advise(o, area) {
   return { at, was: guess(o), win: guess({ ...o, at }), why: causes(MODEL.shot, shot(o, o.at), shot(o, at), o.n) };
 }
 // 복기: 페이즈마다 흰 원이 다 줄고 다음 원이 나올 때 한 팀의 생존·승리 확률
-export function outlook(m, team, land) {
+export function* outlook(m, team, land) {
   if (!fair(m)) return [];
-  return m.circles.slice(0, 7).flatMap((c, i) => {
+  const out = []; for (const [i, c] of m.circles.slice(0, 7).entries()) { yield; out.push(...phase(c, i)); } return out;
+  function phase(c, i) {
     const t = m.circles[i + 1]?.t; if (!t || Math.abs(c.r - RADII[i]) > 3) return []; const o = rivals(m, t, land), me = o?.teams.find((x) => x.id === team);
     return me ? [{ n: c.n, t, win: me.win, teams: o.teams.length, ...chance([me.x, me.y], c.n, me.l.length, nexts(c, c.n, { wet: land?.wet, ranked: m.type === 'competitive' })) }] : [];
-  });
+  }
 }

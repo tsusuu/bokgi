@@ -1,13 +1,29 @@
 // 내 통계 계산(화면은 app.js). 매치마다 brief로 줄이고 total로 합친다
 import { fights, loadout, person } from './review.js';
 import { FLOORS, METRICS, floorOf } from './rp.js';
+import { USE } from './names.js';
 
-export const BRIEF = 2; // brief가 남기는 값이 바뀌면 올린다
+export const BRIEF = 3; // brief가 남기는 값이 바뀌면 올린다
 // 교전 하나를 [거리 칸, 먼저 맞혔는지, 이겼는지]로. 아무도 눕지 않은 교전은 뺀다
 const FAR = [[0, 50], [50, 100], [100, 200], [200, Infinity]];
 const bout = (f) => (f.down || f.dead ? [[FAR.findIndex(([, b]) => f.dist < b), f.opened ? 1 : 0, f.down > f.dead ? 1 : 0]] : []);
 // 교전들을 칸마다 [이긴 수, 전체]로. 순서는 거리 칸 × (먼저 맞음, 먼저 맞힘)
 const cells = (l) => { const out = FAR.flatMap(() => [[0, 0], [0, 0]]); for (const [far, first, won] of l) { const c = out[far * 2 + first]; c[0] += won; c[1]++; } return out; };
+// 교전을 첫 피해부터 마지막 피해까지의 길이로 나눈다. LONGS는 칸 이름
+const LONG = [300, 600, 1200, Infinity], longOf = (f) => LONG.findIndex((x) => f.t1 - f.t0 < x);
+export const LONGS = ['30초 미만', '30초~1분', '1~2분', '2분 이상'];
+// 길이 칸마다 [이긴 수, 누군가 누운 교전]
+const longWon = (fs) => tally(fs.filter((f) => f.down || f.dead).map((f) => [longOf(f), f.down > f.dead]), LONG.length);
+// 우리 팀이 길이 칸마다 쓴 것의 합 [교전, 준 피해, 받은 피해, 쏜 탄, 회복, 부스트, 투척]. 스친 교전은 뺀다. 탄은 앞뒤 5초까지, 회복과 부스트는 끝나고 1분이나 다음 교전까지
+function longUsed(m, who, fs) {
+  const out = LONG.map(() => [0, 0, 0, 0, 0, 0, 0]), of = (l) => l.filter((x) => who.includes(x[1])), shots = of(m.shots), uses = of(m.uses);
+  for (const [n, f] of fs.entries()) {
+    if (f.small) continue;
+    const end = Math.min(f.t1 + 600, fs[n + 1]?.t0 ?? Infinity), used = (re) => uses.filter((u) => u[0] >= f.t0 && u[0] < end && re.test(m.strings[u[2]])).length;
+    [1, f.dealt, f.taken, shots.filter((s) => s[0] >= f.t0 - 50 && s[0] <= f.t1 + 50).length, used(/^Item_Heal_/), used(/^Item_Boost_/), sum(Object.values(f.util), (v) => v)].forEach((v, k) => { out[longOf(f)][k] += v; });
+  }
+  return out;
+}
 // 기절마다 [팀원 거리 칸, 부활했는지]. 살려 줄 팀원이 없던 기절과 판이 끝나 결과를 모르는 기절은 뺀다
 const NEAR = [25, 50, 100, Infinity], tally = (l, size) => { const out = Array.from({ length: size }, () => [0, 0]); for (const [k, ok] of l) { out[k][0] += ok ? 1 : 0; out[k][1]++; } return out; };
 const downs = (fs) => tally(fs.flatMap((f) => f.lost).filter((d) => d.mate !== null && d.end !== '끝').map((d) => [NEAR.findIndex((x) => d.mate < x), d.end === '부활']), 4);
@@ -74,7 +90,7 @@ export function brief(m, i) {
     guns: x.guns.filter((g) => g.shots || g.hits).map((g) => ({ ...g, id: item(g.name) })), ranges: x.ranges,
     st: METRICS.map(([, f]) => f(p) ?? 0), foes: m.type === 'competitive' ? foes.map((o) => m.players[o].a).filter((a) => /^account\./.test(a)) : [], mates: mine.members.filter((o) => o !== i).map((o) => [m.players[o].a, m.name(o)]),
     // 우리 팀(연사는 나)과, 같은 매치의 다른 팀 모두
-    ours: cells(our.flatMap(bout)), others: cells(their.flatMap(bout)), down: [downs(our), downs(their)], fell: [felled(m, our), felled(m, their)], last: [last4(m, [mine]), last4(m, rest)],
+    ours: cells(our.flatMap(bout)), others: cells(their.flatMap(bout)), long: [longWon(our), longWon(their)], used: longUsed(m, mine.members, our), down: [downs(our), downs(their)], fell: [felled(m, our), felled(m, their)], last: [last4(m, [mine]), last4(m, rest)],
     spray: m.aimed ? [sprays(m, [i]), sprays(m, foes)] : null, arsenal: arsenal(m, foes), scenes: scenes(m, mine.members, i) };
 }
 const sum = (l, f) => l.reduce((a, x) => a + f(x), 0), mean = (l, f) => (l.length ? sum(l, f) / l.length : null), rate = (a, b) => (b ? a / b : null);
@@ -106,6 +122,19 @@ export function mates(list, least = 3) {
   for (const g of [...list].sort((a, b) => b.at - a.at)) for (const [id, name] of g.mates) { if (!by.has(id)) by.set(id, { id, name, games: [] }); by.get(id).games.push(g); }
   return [...by.values()].filter((x) => x.games.length >= least).sort((a, b) => b.games.length - a.games.length);
 }
+// 나를 뺀 팀원이 똑같은 매치들 { who: [[계정, 이름]], games, wins, rank: 평균 순위, rp: 내 점수 등락 평균, sum: 등락 합 }. points: 검색 결과의 점수 기록. 등락을 아는 매치가 least보다 적으면 rp와 sum은 null
+export function combos(list, points = [], least = 3) {
+  const by = new Map(), moved = new Map(points.map((p) => [p.id, p.delta]));
+  for (const g of [...list].sort((a, b) => b.at - a.at)) { if (!g.mates.length) continue; const k = g.mates.map(([id]) => id).sort().join(); if (!by.has(k)) by.set(k, { who: g.mates, games: [] }); by.get(k).games.push(g); }
+  return [...by.values()].filter((x) => x.games.length >= least).map((x) => ({ ...x, ...teamed(x.games, moved, least) }));
+}
+function teamed(games, moved, least) {
+  const known = games.filter((g) => moved.has(g.id)), all = known.length >= least ? sum(known, (g) => moved.get(g.id)) : null;
+  return { wins: games.filter((g) => g.rank === 1).length, rank: mean(games.filter((g) => g.rank), (g) => g.rank), rp: all === null ? null : all / known.length, sum: all };
+}
+// 조합 순위의 기준 [이름, 값, 낮을수록 좋음]
+export const CREWED = { rp: ['점수 등락', (x) => x.rp], rank: ['평균 순위', (x) => x.rank, true], win: ['치킨 비율', (x) => x.wins / x.games.length] };
+export const ranked = (list, key) => { const [, f, low] = CREWED[key]; return list.filter((x) => f(x) !== null).sort((a, b) => (f(b) - f(a)) * (low ? -1 : 1) || b.games.length - a.games.length); };
 // 교전 승률. 맨 앞은 모두 합친 것, 그다음 거리 칸마다 { label, ours: [먼저 맞음, 먼저 맞힘], others }. 값은 [이긴 수, 전체]
 export function bouts(list) {
   const total = (side, first, ns) => ns.reduce(([w, n], far) => list.reduce(([a, b], g) => { const c = g[side][far * 2 + first]; return [a + c[0], b + c[1]]; }, [w, n]), [0, 0]);
@@ -119,6 +148,11 @@ export function lately(list, mode) {
 }
 // [내 것, 다른 팀] 칸마다의 [성공, 전체]를 매치끼리 더한다. key: down(부활한 기절)·fell(부활한 상대)·last(네 팀이 남았을 때)
 export const pairs = (list, key) => (list[0]?.[key] ?? []).map((cells, side) => cells.map((_, i) => [0, 1].map((k) => sum(list, (g) => g[key][side][i][k]))));
+// 길이 칸마다 { label, ours: [이긴 수, 전체], others, n: 교전 수, avg: 교전 한 번의 [준 피해, 받은 피해, 쏜 탄, 회복, 부스트, 투척] }. 교전이 없던 칸은 뺀다
+export function lengths(list) {
+  const [ours, others] = pairs(list, 'long');
+  return LONGS.map((label, i) => { const [n, ...rest] = [0, 1, 2, 3, 4, 5, 6].map((k) => sum(list, (g) => g.used[i][k])); return { label, ours: ours[i], others: others[i], n, avg: rest.map((v) => rate(v, n)) }; }).filter((x) => x.n);
+}
 export const NEARS = ['25m 안', '25~50m', '50~100m', '100m+'];
 // 연사 명중률 { name, mine: [초탄 명중, 발, 2~5발 명중, 발, 그 뒤 명중, 발], others }. 맨 앞은 모든 총을 합친 것, 그다음 내가 많이 연사한 총부터
 export function bursts(list) {
@@ -148,4 +182,55 @@ export function streaks(list, ok = () => true) {
   const out = ['1', '2', '3', '4', '5', '6+'].map((k) => [k, []]); let n = 0, last = -Infinity;
   for (const g of [...list].sort((a, b) => a.at - b.at)) { n = g.at - last > 90 * 60_000 ? 0 : Math.min(5, n + 1); last = g.at; if (ok(g)) out[n][1].push(g); }
   return out;
+}
+
+// ── 팀의 최근 매치 버릇(양각, 미사용 소모품). 웹은 봇이 src/detail.js로, 앱은 habit으로 판마다 뽑고, 둘 다 flankHabit과 leftovers로 모은다
+const add = (o, k, n) => { o[k] = (o[k] ?? 0) + n; };
+// i번 사람 팀의 한 판: { accounts, flank: { n: 맞은 교전 수, list: [[교전 번호, 교전 시작 뒤 초, 맞은 계정, 거리(m), 다른 팀이면 1]] }, bag: { 이름: { used, left } } }. src/detail.js와 같은 규칙
+export function habit(m, i) {
+  const { members } = m.teams.find((x) => x.id === m.team[i]), ours = new Set(members), acc = (j) => m.players[j].a, flank = { n: 0, list: [] }, bag = {};
+  const hits = m.dmg.filter((d) => d[1] >= 0 && d[2] >= 0 && ours.has(d[1]) !== ours.has(d[2])), bouts = [];
+  for (const h of hits) { const f = bouts.at(-1); if (f && h[0] - f.at(-1)[0] <= 600) f.push(h); else bouts.push([h]); } // 1분 끊기면 다른 교전
+  for (const f of bouts) if (f.some((h) => ours.has(h[2]))) {
+    const front = {}, done = new Set(), no = flank.n++;
+    for (const [t, a, v] of f) {
+      const hurt = ours.has(v), [me, foe] = hurt ? [v, a] : [a, v], p = m.pos(me, t), q = m.pos(foe, t); if (!p || !q) continue;
+      const dx = q.x - p.x, dy = q.y - p.y, old = front[me], on = old && t - old.t <= 300;
+      if (hurt && on && old.foe !== foe && dx * old.dx + dy * old.dy < 0 && !done.has(me)) { done.add(me); flank.list.push([no, Math.round((t - f[0][0]) / 10), acc(me), Math.round(Math.hypot(dx, dy)), m.team[foe] === m.team[old.foe] ? 0 : 1]); }
+      if (!hurt || !on || old.foe === foe) front[me] = { t, foe, dx, dy };
+    }
+  }
+  // 죽거나 판이 끝났을 때 남은 것. 다시 살아나 싸운 사람은 마지막 목숨 기준
+  const name = (id) => USE[m.strings[id]], bags = {}, left = {}, some = (k) => (bag[k] ??= { used: 0, left: 0 });
+  const steps = [...m.items.map((x) => [x[0], x[1], x[2], x[3]]), ...m.uses.filter((x) => /^Item_(Heal|Boost)_/.test(m.strings[x[2]])).map((x) => [x[0], x[1], x[2], -1, 1]), ...m.throws.map((x) => [x[0], x[1], x[2], -1, 1]), ...m.kills.map((x) => [x[0], x[3]])].filter((x) => ours.has(x[1])).sort((a, b) => a[0] - b[0]);
+  for (const [, j, id, n, used] of steps) {
+    if (id === undefined) { left[j] = bags[j]; delete bags[j]; continue; }
+    const k = name(id); if (!k) continue;
+    add((n < 0 && !bags[j] && left[j]) || (bags[j] ??= {}), k, n); if (used) some(k).used++;
+  }
+  for (const j of members) for (const [k, n] of Object.entries(bags[j] ?? left[j] ?? {})) if (n > 0) some(k).left += n;
+  return { accounts: members.map(acc), flank, bag };
+}
+// 웹의 habits(web/src/index.js)와 같은 모양. list: 새 매치부터의 habit들, accounts: 볼 팀
+export function habits(list, accounts) {
+  const l = list.filter((g) => g.accounts.filter((a) => accounts.includes(a)).length >= Math.min(2, accounts.length)), bags = l.slice(0, 10).map((g) => g.bag);
+  return { accounts, flank: flankHabit(l.slice(0, 20).map((g) => g.flank)), games: bags.length, left: leftovers(bags) };
+}
+// 양각: 최근 판들의 flank → 맞은 교전 n번 중 걸린 교전 수, 걸리기까지(초)와 거리(m) 평균, 어나더와 같은 팀 측면 횟수, [[계정, 횟수]]
+export function flankHabit(games) {
+  const list = games.flatMap((g) => g.list), avg = (i) => Math.round(list.reduce((a, x) => a + x[i], 0) / list.length), third = list.filter((x) => x[4]).length, by = {};
+  for (const x of list) add(by, x[2], 1);
+  return { games: games.length, n: games.reduce((a, g) => a + g.n, 0), fights: games.reduce((a, g) => a + new Set(g.list.map((x) => x[0])).size, 0), ...(list.length ? { after: avg(1), dist: avg(3) } : {}), third, same: list.length - third, by: Object.entries(by).sort((a, b) => b[1] - a[1]) };
+}
+
+// 최근 판들의 bag → 안 쓰고 남기는 소모품. left·used는 판마다 평균, n은 남긴 판 수, bad는 쓴 것보다 자주 많이 남기는 것. 많이 남긴 순
+export function leftovers(bags) {
+  const by = {};
+  for (const b of bags) for (const [k, v] of Object.entries(b)) {
+    const s = (by[k] ??= { used: 0, left: 0, n: 0 });
+    s.used += v.used; s.left += v.left; if (v.left) s.n++;
+  }
+  const avg = (n) => Math.round(n / bags.length * 10) / 10;
+  return Object.entries(by).filter(([, s]) => s.left).sort((a, b) => b[1].left - a[1].left)
+    .map(([name, s]) => ({ name, left: avg(s.left), used: avg(s.used), n: s.n, bad: s.left > s.used && s.n * 2 > bags.length }));
 }

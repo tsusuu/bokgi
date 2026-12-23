@@ -4,6 +4,8 @@ import { WEAPONS, USE } from './names.js';
 
 // 묶음 형식이 바뀌면 올린다. 배그에 기록이 남아 있는 판은 웹이 새 형식으로 다시 읽는다(index.js의 Store)
 export const PACK = 4;
+// 서버가 미리 만들어 두는 값(web/src/publish.js)의 형식 번호. 답의 모양을 바꾸면 올린다. 앱과 서버가 옛 모양을 버리고 새로 받는다
+export const PUB = 1;
 // 부착물 이름은 배그 한국어판 명칭(패치 노트 기준)
 const ATTACH = [[/Upper_DotSight/, '레드 도트 사이트'], [/Upper_Holosight/, '홀로그램 조준기'], [/SideRail_DotSight/, '캔티드 사이트'], [/Upper_Aimpoint/, '2배율 스코프'], [/Upper_Scope3x/, '3배율 스코프'], [/Upper_ACOG/, '4배율 스코프'], [/Upper_DualOptic|Hybrid/, '하이브리드 스코프'], [/Upper_Scope6x/, '6배율 스코프'], [/Upper_CQBSS/, '8배율 스코프'], [/Upper_PM2/, '15배율 스코프'], [/Upper_Thermal/, '열화상 스코프'],
   [/Muzzle_Suppressor/, '소음기'], [/Muzzle_Compensator/, '보정기'], [/Muzzle_FlashHider/, '소염기'], [/Muzzle_Choke/, '초크'], [/MuzzleBrake/, '제동기'], [/Lower_TiltedGrip/, '틸티드 그립'], [/Stock_UZI/, '개머리판'], [/Muzzle_Duckbill/, '덕빌'], [/Lower_Foregrip/, '수직 손잡이'], [/Lower_AngledForeGrip/, '앵글 손잡이'], [/Lower_HalfGrip/, '하프 그립'], [/Lower_ThumbGrip/, '엄지 그립'], [/Lower_LightweightForeGrip/, '라이트 그립'], [/Lower_LaserPointer/, '레이저 사이트'],

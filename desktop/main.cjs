@@ -111,6 +111,8 @@ function show(saved, spot) {
   if (saved) shown.set(id, saved);
   w.on('closed', () => shown.delete(id));
   for (const e of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) w.on(e, () => w.webContents.send('frame', frameOf(w)));
+  // 맥의 마우스 프로그램(Logi Options+ 등)은 사이드 버튼을 버튼 대신 쓸어넘기기로 바꿔 보낸다. 왼쪽이 뒤로
+  w.on('swipe', (_, to) => { if (to === 'left' || to === 'right') w.webContents.send('side', to === 'left' ? 3 : 4); });
   // 바깥 링크는 브라우저로, 앱 창은 앱 화면에만
   w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   w.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(HOME)) e.preventDefault(); });
