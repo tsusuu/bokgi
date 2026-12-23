@@ -1,5 +1,10 @@
 # ASCII only: Windows PowerShell 5.1 reads this file as ANSI. Notes are in display.cjs.
-param([string]$Do = 'list', [int]$W, [int]$H, [int]$Hz, [int]$Fix = 1, [int]$Nv = 2, [string]$Answer, [int]$Wait = 15)
+param([string]$Do = 'list', [int]$W, [int]$H, [int]$Hz, [int]$Fix = 1, [int]$Nv = 2, [string]$Answer, [int]$Wait = 15, [switch]$Own)
+# The app's direct children die with it. A grandchild lives on and can still undo the change
+if ($Do -eq 'set' -and -not $Own) {
+  & "$PSHOME\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $PSCommandPath -Do set -W $W -H $H -Hz $Hz -Fix $Fix -Nv $Nv -Answer $Answer -Wait $Wait -Own
+  exit $LASTEXITCODE
+}
 $ErrorActionPreference = 'Stop'
 function Say($x) { [Console]::Out.WriteLine((ConvertTo-Json $x -Compress)); [Console]::Out.Flush() }
 try {
