@@ -1,10 +1,43 @@
-name: display-test
+name: rename-update-test
 on: { push: { branches: [claude/screen-ratio-test] } }
 permissions: { contents: read }
+env: { TAG: 'v1.3.13', GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
 jobs:
-  t:
+  # 바로 앞 버전을 깐 윈도우 앱이 스스로 새 버전으로 바뀌는지
+  update:
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
+    defaults: { run: { shell: pwsh, working-directory: . } }
     steps:
-      - uses: actions/checkout@v5
-      - run: node t.cjs
+      - run: |
+          $new = $env:TAG.Substring(1)
+          $old = gh release list --exclude-drafts --json tagName -q '.[].tagName' | Where-Object { $_ -ne $env:TAG } | Select-Object -First 1
+          if (-not $old) { 'no previous version'; exit 0 }
+          gh release download $old --pattern '*.exe' --dir dist
+          Start-Process (Get-Item dist/*.exe) -ArgumentList '/S' -Wait
+          $exe = (Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter bokgi.exe | Select-Object -First 1).FullName
+          $env:CI = ''
+          Start-Process $exe
+          $end = (Get-Date).AddMinutes(4)
+          while (-not (Get-ChildItem "$env:LOCALAPPDATA/*-updater/pending/*.exe" -ErrorAction Ignore | Where-Object Name -notlike 'temp-*')) { if ((Get-Date) -gt $end) { throw 'not downloaded' }; Start-Sleep 2 }
+          Start-Sleep 5
+          # 알림 창과 앱 창을 닫으면 끝나면서 새 버전을 깐다
+          while (Get-Process bokgi -ErrorAction Ignore) { if ((Get-Date) -gt $end) { throw 'not closed' }; Get-Process bokgi -ErrorAction Ignore | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 1 }
+          while ((Get-Item $exe -ErrorAction Ignore).VersionInfo.ProductVersion -notlike "$new*") { if ((Get-Date) -gt $end) { throw "still $((Get-Item $exe).VersionInfo.ProductVersion)" }; Start-Sleep 2 }
+          "$old -> $new"
+  # 맥도 바로 앞 버전이 새 버전을 받아 끄면서 바뀌는지. 1.3.1부터 스스로 바뀐다
+  update-mac:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults: { run: { shell: bash, working-directory: . } }
+    steps:
+      - run: |
+          new=${TAG#v}; app=/Applications/Bokgi.app
+          old=$(gh release list --exclude-drafts --json tagName -q '.[].tagName' | grep -vx "$TAG" | head -1)
+          [ "$(printf '%s\n' v1.3.1 "$old" | sort -V | head -1)" = v1.3.1 ] || { echo "$old: 스스로 바뀌지 않는 버전"; exit 0; }
+          gh release download "$old" --pattern '*.dmg' --dir dist
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/old dist/*.dmg; ditto /tmp/old/Bokgi.app "$app"; hdiutil detach /tmp/old
+          CI= "$app/Contents/MacOS/Bokgi" & pid=$!
+          for i in $(seq 120); do [ -n "$(ls -d "$HOME/Library/Application Support"/*/update/{new.app,new/Bokgi.app} 2>/dev/null)" ] && break; sleep 2; done
+          sleep 15; kill $pid; wait $pid || true
+          now=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist"); echo "$old -> $now"; [ "$now" = "$new" ]
