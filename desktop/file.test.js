@@ -8,5 +8,6 @@ test('판 파일 읽기: 맞는 파일만', () => {
 test('앱 주소: 정해진 모양만', () => {
   assert.equal(linkOf('bokgi://open/0a-b@75~account.x1'), '0a-b@75~account.x1');
   assert.equal(linkOf('bokgi://open/0a-b'), '0a-b');
+  assert.equal(linkOf('bokgi://open/p-Some_One-1'), 'p-Some_One-1'); // 닉네임
   for (const bad of ['bokgi://open/', 'bokgi://open/p/name', 'bokgi://open/a#b', 'bokgi://open/a@x', 'https://open/a', 'bokgi://open/a~account.x~share', '--flag']) assert.equal(linkOf(bad), null);
 });

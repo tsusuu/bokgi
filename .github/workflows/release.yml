@@ -34,8 +34,14 @@ jobs:
           $class = (Get-ItemProperty 'HKCU:/Software/Classes/.bokgi').'(default)'
           $open = (Get-ItemProperty "HKCU:/Software/Classes/$class/shell/open/command").'(default)'
           if ($open -notlike '*bokgi.exe*%1*') { throw "association: $open" }
-          # 기록이 든 폴더는 이름이 바뀌어도 그대로여야 한다
+          # 이름을 바꾸기 전부터 쓰던 PC처럼 옛 이름을 기억시켜 두고, 앱을 한 번 켜면 브라우저가 묻는 이름(크롬과 같은 방법)이 새 이름이 되는지 본다
+          Add-Type -Namespace W -Name Assoc -MemberDefinition '[DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] public static extern int AssocQueryStringW(int flags, int what, string scheme, string extra, System.Text.StringBuilder text, ref int size);'
+          function OpenName { $n = 512; $b = New-Object Text.StringBuilder $n; [void][W.Assoc]::AssocQueryStringW(0x1000, 4, 'bokgi', $null, $b, [ref]$n); "$b" }
+          reg add 'HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache' /v "$($exe.FullName).FriendlyAppName" /d Bokgi /f
           Start-Process $exe.FullName; Start-Sleep 15; Stop-Process -Name bokgi -Force
+          $shown = OpenName; "open name: $shown"
+          if ($shown -ne $name) { throw "open name: $shown" }
+          # 기록이 든 폴더는 이름이 바뀌어도 그대로여야 한다
           if (-not (Test-Path "$env:APPDATA/Bokgi/Local State") -or (Test-Path "$env:APPDATA/$name")) { throw 'data folder moved' }
       - run: npm run smoke -- "$EXE"
       - if: always()

@@ -217,10 +217,19 @@ let stale = false;
 const idle = () => !SAVED && ['', '#', '#p', '#tools'].includes(location.hash) && !document.querySelector('dialog[open]') && !document.querySelector('.seek input')?.value;
 DESK?.onScreen?.(() => {
   stale = true; if (idle()) return location.reload();
+  document.querySelector('.newer.count')?.remove();
   if (document.querySelector('.newer') || (newer && newer.step !== 'failed')) return; // 앱의 새 버전 띠가 있거나 닫아 둔 것이면 첫 화면으로 돌아올 때 바뀐다
   const box = h('.newer.screen', { role: 'status' }, h('span', {}, '새로운 업데이트'), h('button.btn', { onclick: () => { if (view && !SAVED) history.replaceState(null, '', `#${view.spot()}`); location.reload(); } }, '업데이트'), h('button.btn', { onclick: () => box.remove() }, '나중에')); // 보던 매치는 그 장면으로 다시 연다
   document.body.append(box);
 });
+// 기능 횟수를 보낼지, 디스코드로 로그인하거나 단독모드를 고른 바로 뒤에 한 번 묻는다(영서 지시: 최초 가입 때). 이미 쓰던 사람에게는 다음에 켤 때. 고르기 전에는 세지도 보내지도 않고, 설정의 일반 탭에서 바꾼다
+function askCount() {
+  if (!['', '#', '#p', '#tools'].includes(location.hash)) return document.querySelector('.newer.count')?.remove();
+  if (!FIND || FIND.counting() || !(FIND.linked() || pref().solo) || document.querySelector('.newer, dialog[open]')) return;
+  const pick = (on) => () => { FIND.count(on); box.remove(); };
+  const box = h('.newer.screen.count', { role: 'status' }, h('span', {}, '사용성 향상을 위한 정보 제공 동의', h('small', {}, '연 기능의 이름과 횟수만 보냄. 닉네임은 보내지 않음')), page('privacy#usage', '자세히', 'a.btn'), h('button.btn', { onclick: pick(false) }, '동의 안 함'), h('button.btn', { onclick: pick(true) }, '동의'));
+  document.body.append(box);
+}
 // 설정의 표시·재생 속도를 바로 보여 주는 작은 지도. 움직임은 style.css의 .demo
 function preview() {
   const way = 'M20 128C60 120 74 84 112 88S170 60 204 66 262 40 300 30', text = (x, y, t) => { const el = svg('text', { x, y, 'data-k': 'name' }); el.textContent = t; return el; };
@@ -305,6 +314,7 @@ function settings() {
       FIND?.names().length > 0 && line('최근 검색·매치', h('button.quiet', { onclick: (e) => { FIND.forget(); e.currentTarget.parentNode.remove(); if (location.hash.length < 2) finder(); } }, '지우기')))],
     ['일반', part('화면', line('UI 배율', bar, out, h('button.quiet', { onclick: () => { setUi(1); show(); } }, '기본값'))),
       part('앱', boot, DESK && line(['버전 ', ver], DESK.update ? up : h('span', {}, '앱을 다시 켜면 업데이트')), DESK?.update && load),
+      FIND && part('개인정보', line(['사용성 향상을 위한 정보 제공 동의', h('small.gives', {}, '연 기능의 이름과 횟수 ', page('privacy#usage', '자세히'))], seg('사용성 향상을 위한 정보 제공 동의', [[false, '동의 안 함'], [true, '동의']], FIND.counting() === '1', (v) => { FIND.count(v); document.querySelector('.newer.count')?.remove(); }))),
       part('도움말', line('스트리머', page('streamer', '본인 등록', 'a.btn')), line('문의·버그 신고', page('contact', '문의하기', 'a.btn')), h('.legal', {}, page('privacy', '개인정보 처리방침'), page('terms', '이용 안내')), h('p.mark', {}, MARK))],
     ['단축키', part('다시보기', keys('재생·정지', 'Space'), keys('뒤로·앞으로', '←', '→'), keys('30초 뒤로·앞으로', 'Shift ←', 'Shift →'), keys('이전·다음 장면', 'P', 'N'), document.fullscreenEnabled && keys('전체화면', 'F'), keys('영상 싱크 0.1초', '[', ']'), keys('영상 싱크 1초', 'Shift [', 'Shift ]')),
       part('어디서나', keys('전체화면', FULL_KEY), DESK && keys('파일 열기', FULL_KEY === 'F11' ? 'Ctrl O' : '⌘O'))],
@@ -409,7 +419,7 @@ function searchBox(typed) {
 const title = (now) => h('nav.heads', { 'aria-label': '화면' }, [['', NAME], ['tools', '편의기능']].map(([to, text]) => h('a', { href: `#${to}`, 'aria-current': to === now ? 'page' : undefined, draggable: 'false' }, text)));
 const carrying = (k) => [k.smoke && `연막 ${k.smoke}개`, k.m79 && 'M79', k.shield && '방패', k.cover && '긴급엄폐'].filter(Boolean).join(', ') || '전술 아이템 없음';
 const corner = () => h('nav.corner', {}, TOOLS.link(), h('a', { href: '#meta' }, '전체 통계'), h('button', { onclick: () => DESK.open() }, '파일 열기'), h('button', { onclick: settings }, '설정'));
-const TOOLS = toolbox({ h, svg, blank, calm, swap, flip, pour, rise, enter: (el, id) => enter(el, id), hub, app, title, nav: corner, join: (a) => globalThis.open(`${SITE}/join?a=${a}`), again: () => route(), seg, find: FIND, trouble, foes: () => foeBox(true), places: Object.fromEntries(Object.values(MAPS).map(([name, side, pic]) => [name, { side, pic }])) });
+const TOOLS = toolbox({ askCount, h, svg, blank, calm, swap, flip, pour, rise, enter: (el, id) => enter(el, id), hub, app, title, nav: corner, join: (a) => globalThis.open(`${SITE}/join?a=${a}`), again: () => route(), seg, find: FIND, trouble, foes: () => foeBox(true), places: Object.fromEntries(Object.values(MAPS).map(([name, side, pic]) => [name, { side, pic }])) });
 // 디스코드 봇 초대 링크. 권한은 README의 '다른 서버에 초대'와 같다
 const BOT = 'https://discord.com/oauth2/authorize?client_id=1580873124424060973&scope=bot+applications.commands&permissions=862326371765264';
 const addBot = (cls, text) => h(`a.btn${cls}`, { href: BOT, target: '_blank', rel: 'noreferrer' }, text);
@@ -437,7 +447,7 @@ function finder(open) {
   const me = FIND.self(), book = me && h('section.book', { 'aria-label': `${me} 통계` }, [['s', '내 통계'], ['deaths', '자주 죽는 상황']].map(([k, text]) => h('a.btn', { href: `#${k}/${encodeURIComponent(me)}` }, text)));
   return flip(hub(corner(),
       h('.home', {}, title(''), seek, h('section.favs', {}, h('header.today', {}, h('h2', {}, '즐겨찾기'), pair), favs, clubs), mine, book, ready.children.length > 0 && h('section', {}, h('h2', {}, '새 매치'), ready), seen.length > 0 && h('section', {}, h('h2', {}, '이어 보기'), cards), saved.length > 0 && h('section', {}, h('header.today', {}, h('h2', {}, '즐겨찾기한 매치', h('small', {}, `${saved.length}개`)), h('button.quiet', { onclick: () => { location.hash = 'saved'; } }, '모두 보기')), stars), foeBox(),
-      !FIND.linked() && !pref().solo && [h('aside.with-bot', {}, h('p', {}, h('b', {}, '디스코드 봇을 추가해야 사용할 수 있습니다')), addBot('.main', '봇 추가'), h('small', {}, '또는'), h('button.btn', { onclick: () => TOOLS.login() }, '봇 연결')), h('button.solo', { onclick: (e) => { setPref('solo', true); e.currentTarget.previousSibling.remove(); e.currentTarget.remove(); box.focus(); } }, '봇 연결 없이 단독모드로 사용', h('i', { 'aria-hidden': 'true' }, '→'))])),
+      !FIND.linked() && !pref().solo && [h('aside.with-bot', {}, h('p', {}, h('b', {}, '디스코드 봇을 추가해야 사용할 수 있습니다')), addBot('.main', '봇 추가'), h('small', {}, '또는'), h('button.btn', { onclick: () => TOOLS.login() }, '봇 연결')), h('button.solo', { onclick: (e) => { setPref('solo', true); e.currentTarget.previousSibling.remove(); e.currentTarget.remove(); box.focus(); askCount(); } }, '봇 연결 없이 단독모드로 사용', h('i', { 'aria-hidden': 'true' }, '→'))])),
   () => location.hash.length < 2 || location.hash === '#p', () => {
     box.focus(); scrollTo(0, 0); rise([...favs.children, ...clubs.children, ...ready.children, ...cards.children, ...stars.children]); sums();
   });
@@ -906,7 +916,7 @@ async function list() {
 function game(g, st, point) {
   if (g.state !== 'ok') return h('.m.off', { 'data-id': g.id }, h('span', {}, g.state === 'wait' ? '수집 중' : '기록 없음'));
   const i = g.info, menu = (e) => rowMenu(e, g), p = st.points?.find((x) => x.id === g.id), to = p ? moved(p) : 0;
-  return h(`.m${i.rank === 1 ? '.win' : ''}${g.thin ? '.thin' : ''}`, { 'data-id': g.id, onmouseenter: () => point(g, true), onmouseleave: () => point(g, false) },
+  const el = h(`.m${i.rank === 1 ? '.win' : ''}${g.thin ? '.thin' : ''}`, { 'data-id': g.id, onmouseenter: () => point(g, true), onmouseleave: () => point(g, false) },
     h('button.go', { disabled: !!g.thin, title: g.thin ? '상세 전적 없음 (14일 지남)' : null, onclick: (e) => { st.y = scrollY; enter(e.currentTarget, g.id); }, oncontextmenu: menu }, h('.pic', { style: mapPic(i.map) }), h('b.rank', {}, i.rank ? `#${i.rank}` : '-'),
       h('span.what', {}, h('b', {}, mapName(i.map)), h('span.turn', {}, h('small', {}, `${TYPES[i.type] ?? ''} ${MODES[i.mode] ?? i.mode}`), h('small', {}, `${i.rank ? `${points(i.rank, i.kills)}점 · ` : ''}${i.names.join(', ')}`))),
       h('span.n', {}, h('b', {}, i.kills), h('small', {}, '킬')), h('span.n', {}, h('b', {}, i.dmg.toLocaleString()), h('small', {}, '딜량')),
@@ -914,6 +924,59 @@ function game(g, st, point) {
       h('time', {}, TIMES.format(g.at))),
     FIND && h('button.star', { 'aria-label': '매치 즐겨찾기', 'aria-pressed': isSaved(g.id), onclick: (e) => markMatch(e.currentTarget, g.id, g.who ?? { id: st.id, name: st.name }, i) }),
     h('button.dots', { 'aria-label': '매치 메뉴', 'aria-haspopup': 'menu', title: '요약 이미지 복사, 매치 파일 받기 (매치를 우클릭해도 열림)', onclick: menu }, '⋮'));
+  if (FIND && !g.thin) unfold(el, g, st); return el;
+}
+// 줄의 높이가 바뀌는 일(fn)을 하고, 아래 줄들을 옛 자리에서 미끄러뜨린다. 배치는 한 번뿐이고 움직임은 transform이라 고주사율에서도 끊기지 않는다
+function shift(el, fn) {
+  const was = el.offsetHeight; fn(); const d = el.offsetHeight - was; if (!d || calm.matches) return;
+  const after = (x) => { const l = []; while ((x = x?.nextElementSibling)) l.push(x); return l; }, sheet = el.parentElement;
+  for (const l of [after(el), after(sheet?.parentElement)]) for (const x of l) {
+    const y = x.getBoundingClientRect().top; if (Math.min(y, y - d) > innerHeight) break;
+    sheet.classList.add('slide'); x.animate({ transform: [`translateY(${-d}px)`, 'none'] }, { duration: 240, easing: 'cubic-bezier(.2, .8, .2, 1)' }).onfinish = () => sheet.classList.remove('slide');
+  }
+}
+// 매치 줄의 펼치기 버튼과 펼친 칸. 누르기 전에는 버튼만 있다. 펼친 것(g.open)과 받은 값(g.peek)은 매치에 남겨 다시보기를 보고 돌아와도 그대로다
+const PEEKS = [['me', '상세 지표'], ['team', '우리 팀'], ['all', '전체 순위']];
+const MATES = [['킬', (p) => p.k], ['어시', (p) => p.as], ['기절', (p) => p.kn], ['딜량', (p) => p.dm.toLocaleString('ko-KR')], ['최장 킬', (p) => (p.lk ? `${p.lk}m` : '-')], ['이동', (p) => `${((p.ft + p.rd) / 1000).toFixed(1)}km`], ['생존', (p) => clock(p.sv * 10)]];
+// 펼친 사람의 지표 [이름, 값(매치 요약의 줄 p, 상세 전적에서 낸 것 x)]. x를 쓰는 것은 상세 전적을 받은 뒤에 채운다
+const share = (a, b) => (b ? `${Math.round(a / b * 100)}%` : '-');
+const FACTS = [['딜량', (p) => p.dm.toLocaleString('ko-KR')], ['킬', (p) => p.k], ['어시', (p) => p.as], ['기절', (p) => p.kn], ['헤드샷 킬', (p) => p.hs], ['최장 킬', (p) => (p.lk ? `${p.lk}m` : '-')],
+  ['명중률', (_, x) => share(x.hits, x.shots)], ['헤드샷 비율', (_, x) => share(x.head, x.hits)], ['투척 딜량', (_, x) => x.utilDmg], ['받은 피해', (_, x) => x.taken], ['기절당함', (_, x) => x.downs], ['팀원 부활', (p) => p.rv],
+  ['생존', (p) => clock(p.sv * 10)], ['걸은 거리', (p) => km(p.ft)], ['탑승 거리', (p) => km(p.rd)], ['회복', (_, x) => x.heals], ['부스트', (_, x) => x.boosts], ['자기장 밖', (_, x) => clock(x.blue * 10)]];
+let peekTab = 'me';
+function unfold(el, g, st) {
+  const account = g.who?.id ?? st.id, body = h('.peek-body'), box = h('.peek', { id: `peek-${g.id}` }); let live = null;
+  const table = (head, rows) => h('table', {}, h('thead', {}, h('tr', {}, head.map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, rows));
+  const views = {
+    me: ({ mates, me }) => {
+      const p = mates.find((x) => x.a === account), guns = me?.guns.filter((x) => x.shots || x.hits) ?? [];
+      return [h('dl.facts', {}, FACTS.map(([k, f]) => h('div', {}, h('dt', {}, k), h('dd', {}, f.length > 1 && !me ? (live ? '…' : '-') : f(p, me) ?? '-')))),
+        guns.length > 0 && table(['무기', '딜량', '기절', '명중률', '헤드샷 비율', '발사'], guns.map((x) => h('tr', {}, h('td.g', {}, icon(x), x.name), [Math.round(x.dmg).toLocaleString('ko-KR'), x.knocks, share(x.hits, x.shots), share(x.head, x.hits), x.shots].map((v) => h('td', {}, v)))))].filter(Boolean);
+    },
+    team: ({ mates }) => table(['닉네임', '무기', ...MATES.map(([k]) => k)], mates.map((p) => h(`tr${p.a === account ? '.me' : ''}`, {}, h('td', {}, h('a', { href: `#p/${encodeURIComponent(p.n)}` }, tags(p.a), p.n)), h('td.g', {}, p.gun ? [icon(p.gun), p.gun.name] : '-'), MATES.map(([, f]) => h('td', {}, f(p) ?? '-'))))),
+    all: ({ teams, team }) => table(['순위', '팀원', '킬', '딜량'], teams.map((x) => h(`tr${x.t === team ? '.me' : ''}`, {}, h('td', {}, `#${x.rank}`), h('td', {}, tags(...x.who.map(([a]) => a)), x.who.map(([, n]) => n).join(', ')), h('td', {}, x.k), h('td', {}, x.dm.toLocaleString('ko-KR'))))),
+  };
+  const draw = () => body.replaceChildren(...[views[peekTab](g.peek)].flat());
+  const show = () => { box.replaceChildren(seg('상세정보', PEEKS, peekTab, (v) => { peekTab = v; shift(el, draw); }), body); draw(); el.classList.add('open'); el.append(box); b.setAttribute('aria-expanded', 'true'); };
+  const read = async () => {
+    const my = live = new AbortController(), { signal } = my; addEventListener('hashchange', () => my.abort(), { signal }); // 화면을 떠나면 받던 것을 멈춘다
+    b.setAttribute('aria-busy', 'true');
+    try {
+      const first = g.peek ?? await FIND.peeked(g.id, account); if (signal.aborted) return;
+      g.peek = first; b.removeAttribute('aria-busy');
+      if (!box.isConnected && !el.classList.contains('open')) { shift(el, show); if (!calm.matches) box.animate({ opacity: [0, 1] }, 240); }
+      if (first.me) return;
+      const r = await FIND.pack(g.id, signal); if (signal.aborted) return; // 다시보기에 쓰는 것과 같은 기록이라 이어서 열면 다시 받지 않는다
+      if (r.failed === undefined) g.peek = await FIND.peeked(g.id, account); if (signal.aborted) return;
+      live = null; shift(el, draw);
+    } catch (e) { if (!signal.aborted) { console.error(e); live = null; if (g.peek) draw(); else g.open = false; toast(...trouble('상세정보를 불러오지 못함', 19, e)); } } finally { if (live === my) { live = null; b.removeAttribute('aria-busy'); } my.abort(); }
+  };
+  const b = h('button.fold', { 'aria-label': '상세정보', 'aria-expanded': 'false', 'aria-controls': box.id, onclick: () => {
+    g.open = !g.open; if (g.open) return void read();
+    live?.abort(); shift(el, () => { box.remove(); el.classList.remove('open'); }); b.setAttribute('aria-expanded', 'false');
+  } });
+  el.append(b); if (!g.open) return;
+  if (g.peek) show(); if (!g.peek?.me) read();
 }
 
 const give = (file, name) => { const a = h('a', { href: URL.createObjectURL(file), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); };
@@ -1874,6 +1937,7 @@ function mortarPage(map) {
 
 const upper = () => FIND.above(location.hash || '#', fromTools, listHref()); // 지금 화면의 상위 화면
 async function route() {
+  const who = FIND && /^#p-([\w-]+)$/.exec(location.hash)?.[1]; if (who) return location.replace(`#p/${who}`); // 디스코드에서 누른 닉네임(/open#p-…). 앱이 받는 주소에는 /를 넣을 수 없다(desktop/file.cjs)
   stop(); if (FIND) { FIND.entered(location.hash, upper()); enrolled(); }
   const [spot, whose, share] = location.hash.slice(1).split('~'), [id, at] = SAVED ? [SAVED.id] : spot.split('@'); // 판@초~계정~share
   if (FIND && id === 'rp') return rpPage().catch((e) => { console.error(e); app.replaceChildren(h('.gate', {}, h('h1', {}, '불러오기 실패'), h('p.dim', {}, trouble('', 8, e)), h('br'), h('a.btn', { href: listHref() }, '매치 목록'))); });
@@ -1902,7 +1966,7 @@ async function route() {
 // 글꼴이 늦게 받아지면 캔버스(지도·시간 막대)를 다시 그린다
 document.fonts?.addEventListener('loadingdone', () => dispatchEvent(new Event('resize')));
 // 빠르게 옮겨 이미 지나간 화면은 건너뛴다. 그리면 어디서 왔는지가 섞인다
-addEventListener('hashchange', (e) => { if (e.newURL && new URL(e.newURL).hash !== location.hash) return; if (stale && idle()) return location.reload(); const old = new URL(e.oldURL || location.href).hash; from = /^#(deaths\/|s\/|c\/|saved$)/.test(old) && /^#[0-9a-f-]{36}/.test(location.hash) ? old : ''; if (/^#(rp$|mortar)/.test(location.hash)) { const was = new URL(e.oldURL || location.href).hash; fromTools = was.startsWith('#tools') ? was : ''; } route(); });
+addEventListener('hashchange', (e) => { if (e.newURL && new URL(e.newURL).hash !== location.hash) return; if (stale && idle()) return location.reload(); const old = new URL(e.oldURL || location.href).hash; from = /^#(deaths\/|s\/|c\/|saved$)/.test(old) && /^#[0-9a-f-]{36}/.test(location.hash) ? old : ''; if (/^#(rp$|mortar)/.test(location.hash)) { const was = new URL(e.oldURL || location.href).hash; fromTools = was.startsWith('#tools') ? was : ''; } FIND?.used(location.hash, old); route(); askCount(); });
 // 앱에서 마우스 사이드 버튼은 방문 기록 대신 뒤로는 상위 화면, 앞으로는 그 아래에서 마지막에 연 하위 화면. 열린 창이 있으면 뒤로가 그 창을 닫는다
 if (DESK) addEventListener('mouseup', (e) => {
   if (e.button !== 3 && e.button !== 4) return;
@@ -1910,6 +1974,7 @@ if (DESK) addEventListener('mouseup', (e) => {
   if (box) { if (back) box.close(); } else if (SAVED) { if (back) DESK.home?.(); } else if (FIND) location.hash = back ? upper() : FIND.below(location.hash || '#') ?? location.hash;
 }, true);
 route();
+askCount();
 FIND?.watch(arrived);
 // 창이 뒤에 있으면(게임 중) 도는 표시를 세운다
 const rested = () => document.documentElement.classList.toggle('away', !document.hasFocus());

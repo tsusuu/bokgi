@@ -234,3 +234,16 @@ export function leftovers(bags) {
   return Object.entries(by).filter(([, s]) => s.left).sort((a, b) => b[1].left - a[1].left)
     .map(([name, s]) => ({ name, left: avg(s.left), used: avg(s.used), n: s.n, bad: s.left > s.used && s.n * 2 > bags.length }));
 }
+
+// 매치 목록에서 펼친 칸(app.js의 unfold). 팀원과 전체 순위는 매치 요약만으로, 주 무기(준 피해가 가장 큰 총)와 그 사람의 나머지 지표(me)는 상세 전적으로 낸다. peek이 내는 값을 바꾸면 PEEK를 올린다
+export const PEEK = 1;
+export function ranking(players, team) {
+  const teams = new Map(), more = (a, b) => b.k - a.k || b.dm - a.dm;
+  for (const p of players) { if (!teams.has(p.t)) teams.set(p.t, { t: p.t, rank: p.r, k: 0, dm: 0, who: [] }); const x = teams.get(p.t); x.k += p.k; x.dm += p.dm; x.who.push([p.a, p.n]); }
+  return { team, mates: players.filter((p) => p.t === team).sort(more), teams: [...teams.values()].sort((a, b) => a.rank - b.rank) };
+}
+export function peek(m, i) {
+  const r = ranking(m.players, m.team[i]), id = (g) => ({ ...g, id: m.strings.find((s, n) => m.names[n] === g.name && /^Item_Weapon_/.test(s)) ?? '' });
+  const all = new Map(r.mates.map((p) => [p.a, person(m, m.players.indexOf(p))])), { shots, hits, head, taken, utilDmg, downs, heals, boosts, blue, guns } = all.get(m.players[i].a);
+  return { ...r, mates: r.mates.map((p) => { const [g] = all.get(p.a).guns; return { ...p, gun: g ? id(g) : null }; }), me: { shots, hits, head, taken, utilDmg, downs, heals, boosts, blue, guns: guns.map(id) } };
+}

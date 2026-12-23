@@ -143,6 +143,8 @@ else {
   });
   app.whenReady().then(async () => {
     if (app.isPackaged) app.setAsDefaultProtocolClient('bokgi');
+    // 윈도우는 exe에서 한 번 읽은 앱 이름을 계속 기억해, 이름을 바꾸기 전부터 쓰던 PC의 브라우저에는 "Bokgi 열기"로 나온다. 기억한 이름을 새 이름으로 덮는다. 실패해도 앱은 그대로 쓴다
+    if (app.isPackaged && process.platform === 'win32') require('node:child_process').execFile('reg', ['add', 'HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache', '/v', `${process.execPath}.FriendlyAppName`, '/d', NAME, '/f'], { windowsHide: true }, () => {});
     if (app.isPackaged || process.env.BOKGI_SITE) refresh();
     protocol.handle('app', async (req) => {
       const u = new URL(req.url), out = u.host === 'bokgi' && FAR.find(([re]) => re.test(u.pathname));

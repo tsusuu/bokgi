@@ -6,6 +6,7 @@ import { Match, run } from './review.js';
 const lands = async () => { const { FIELDS, terrain } = await import('./mine.js'), { unpack: grid } = await import('./mortar.js'); return Object.fromEntries(await Promise.all(FIELDS.map(async (m) => [m, await terrain(m, grid)]))); };
 export const MAKES = {
   brief: async () => (await import('./stats.js')).brief,
+  peek: async () => (await import('./stats.js')).peek,
   habit: async () => (await import('./stats.js')).habit,
   why: async () => { const { whyOf } = await import('./deaths.js'); return (m, i, account) => whyOf(m, account); },
   held: async () => (await import('./tier.js')).carried,

@@ -88,7 +88,7 @@ export default async function tier(root, { h, seg, icon, mapName, find, front, s
     if (![...ranked, ...few].some((g) => g.id === gun)) gun = ranked[0].id;
     const chip = (g, sure) => h(`button.tiergun${most.has(g.id) ? '.my' : ''}`, { 'data-gun': g.id, 'aria-pressed': g.id === gun, onclick: () => { gun = g.id; draw(); } }, h('span.w', {}, icon({ id: g.id, name: nameOf(g.id) })), sure && g.move !== 0 && h(`span.move${tone(g.move)}`, { role: 'img', 'aria-label': `전주보다 ${pct(Math.abs(g.move))}p ${g.move > 0 ? '상승' : '하락'}` }, `${g.move > 0 ? '▲' : '▼'}${Math.abs(g.move * 100).toFixed(1)}`), h('b', {}, nameOf(g.id), !!g.drop && h('em', {}, '보급')), sure && h('span', {}, pct(g.win), h(`small${tone(g.up)}`, {}, signed(g.up))), h('small', {}, `${num(g.n)}${unit}`));
     body.replaceChildren(
-      h('.statbox.tiers', {}, h('h2', {}, title, h('small', {}, d.win ? `평균 ${pct(d.win[map][stage])}` : `${num(d.fights[map][stage])}교전`), games?.length > 0 && h('small.key', {}, '내가 많이 든 총')),
+      h('.statbox.tiers', {}, h('h2', {}, title, h('small', {}, d.win ? `평균 ${pct(d.win[map][stage])}` : `${num(d.fights[map][stage])}교전`), games?.length > 0 && h('small.key', {}, '선호하는 무기')),
         [...TIERS].map((t) => { const l = ranked.filter((g) => g.tier === t); return l.length > 0 && h('.tierline', {}, badge(t), h('div', {}, l.map((g) => chip(g, true)))); }), few.length > 0 && h('.tierline.few', {}, h('span', {}, '표본 적음'), h('div', {}, few.map((g) => chip(g))))),
       h('.statgrid', {}, card(`맵·${by}별 ${title} 차이(%p)`, null, grid()), own([...ranked, ...few], my)));
     if (focus) body.querySelector(`[data-gun="${focus}"]`)?.focus();

@@ -2,11 +2,12 @@
 import { packer, info, PACK, PUB } from './pack.js';
 import { eachEvent } from './stream.js';
 import { trend, unseen } from './rp.js';
+import { useOf } from './uses.js';
 import { Match, killers } from './review.js';
 import { load, save, unpack, packed, past, digest, zip, dump, restore as unload, packs, drop } from './kept.js';
 export { packed, past, digest, packs };
 import { deaths, whyOf } from './deaths.js';
-import { habit, habits as team } from './stats.js';
+import { habit, habits as team, peek, PEEK, ranking } from './stats.js';
 
 const post = async (path, body) => {
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
@@ -31,6 +32,13 @@ export const above = (hash, tools, list) => (/^#(s|deaths)\//.test(hash) ? hash.
 const steps = () => { try { return JSON.parse(sessionStorage.steps); } catch { return {}; } }; // 상위 화면 → 거기서 마지막에 연 하위 화면
 export const below = (hash) => steps()[hash];
 export const entered = (hash, up) => { if (!/^#?(p|link-.*)?$/.test(hash)) sessionStorage.steps = JSON.stringify({ ...steps(), [up]: hash }); };
+// 연 기능의 횟수 { 이름: n }(uses.js). 동의한 사람만 세고(localStorage.count: '1' 동의, '0' 동의 안 함, 없으면 아직 안 고름), 돌아가거나 같은 기능 안에서 옮긴 것은 세지 않는다
+export const counting = () => localStorage.count;
+export function count(on) { localStorage.count = on ? '1' : '0'; if (!on) localStorage.removeItem('uses'); }
+export function used(hash, old) {
+  const k = useOf(hash); if (counting() !== '1' || !k || k === useOf(old) || below(hash) === old) return;
+  const l = box('uses', {}); localStorage.uses = JSON.stringify({ ...l, [k]: (l[k] ?? 0) + 1 });
+}
 // 즐겨찾기. 검색 기록에서 밀려나거나 기록을 지워도 남는다
 export const stars = () => box('stars', []);
 // 즐겨찾기한 클랜 [{ id, name, tag }]
@@ -122,15 +130,16 @@ export async function habits(out, account, signal) {
   const squad = out.players.filter((p) => p.t === me.t).map((p) => p.a), ids = (await past(account, [out.id])).filter((g) => !g.thin && g.at < out.at && g.info.type === out.type && g.info.mode === out.mode).slice(0, 29).map((g) => g.id);
   return [team(await digest('habit', 1, account, [out.id, ...ids], habit, { signal, ready: front }), squad)];
 }
-// 모두에게 같은 값. 서버가 때마다 만들어 둔 것을 받아 PC에 두고, 그동안은 다시 묻지 않는다. 물을 때는 가진 것을 모두 한 번에 확인해 바뀐 것만 받는다
+// 모두에게 같은 값. 서버가 때마다 만들어 둔 것을 받아 PC에 두고, 그동안은 다시 묻지 않는다. 물을 때는 가진 것을 모두 한 번에 확인해 바뀐 것만 받는다. 기능 횟수는 하루에 한 번 여기 얹어 보내 요청이 늘지 않는다
 const SHARED = ['now', 'level', 'rp', 'board', 'streamers', 'clans'], got = {}, hour = 3600_000; // got: { at: 서버가 만든 때, data, seen: 확인한 때 }
 let line = Promise.resolve(); // 동시에 물어도 차례로 하나씩
 const share = (kind) => (line = line.catch(() => {}).then(async () => {
   const k = (x) => `pub:${PUB}:${x}`, now = Date.now(); for (const x of SHARED) got[x] ??= await load(k(x));
   const old = got[kind], age = old ? Math.abs(now - old.seen) : Infinity;
   if (age < hour && (kind !== 'board' || age < hour / 6 || now < old.data.at + 2 * hour)) return old.data; // 랭킹은 봇이 2시간마다 새로 읽는다. 그때가 지나면 10분마다 확인
-  const ask = SHARED.filter((x) => x === kind || got[x]), r = await post('/app/level', { have: Object.fromEntries(ask.map((x) => [x, got[x]?.at ?? 0])) });
+  const ask = SHARED.filter((x) => x === kind || got[x]), uses = Math.abs(now - box('usesAt', 0)) > 24 * hour && box('uses', null) || undefined, r = await post('/app/level', { have: Object.fromEntries(ask.map((x) => [x, got[x]?.at ?? 0])), uses });
   if (!r.have) return old?.data ?? r; // 못 물었으면 가진 것을 쓰고 다음에 다시 묻는다
+  if (uses) { localStorage.usesAt = now; localStorage.uses = JSON.stringify(Object.fromEntries(Object.entries(box('uses', {})).map(([x, n]) => [x, n - (uses[x] ?? 0)]).filter(([, n]) => n > 0))); } // 보내는 사이 더 센 것은 남긴다
   for (const x of ask) { got[x] = { ...(r.have[x] ?? got[x]), seen: now }; save(k(x), got[x]); }
   return got[kind].data;
 }));
@@ -189,6 +198,12 @@ export async function pack(id, signal, aimed) {
     save(k, await zip(out));
     return out;
   } catch (e) { if (!signal?.aborted) console.error(e); return old ?? { failed: 404 }; } finally { raw.delete(id); } // 형식이 바뀌었는데 배그에서 지워진 판은 저장해 둔 것을 쓴다
+}
+
+// 매치 목록에서 펼친 칸. 상세 전적이 PC에 있으면 그것으로 센다(두 번째부터는 남긴 값). 없으면 매치 요약만으로 내고, 그때는 me가 없다
+export async function peeked(id, account) {
+  const [old] = await digest('peek', PEEK, account, [id], peek); if (old) return old;
+  const { players } = packer(await match(id)).finish(); return ranking(players, players.find((p) => p.a === account).t);
 }
 
 // 정지 확인: 우리 팀을 기절시키거나 죽인 다른 팀 사람을 상세 전적에서 뽑아 30일 동안 지켜본다. 정지된 적이 있으면 계속 둔다. 명단은 PC에만 있고 서버에는 계정 번호만 묻는다

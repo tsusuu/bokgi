@@ -15,3 +15,5 @@ export function arrive(hash, box) {
     return /^#./.test(back) ? back : '';
   } catch { return ''; }
 }
+// PC 앱을 쓸 수 있는 기기인지. 앱은 윈도우와 맥에만 있다. 아이패드는 자기를 맥이라고 하지만 화면을 만질 수 있다
+export const onPC = () => /Windows/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && !navigator.maxTouchPoints);
