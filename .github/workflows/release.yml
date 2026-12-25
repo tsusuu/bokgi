@@ -7,7 +7,7 @@ defaults: { run: { shell: bash, working-directory: desktop } }
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
         with: { ref: '${{ inputs.tag }}' }
@@ -49,7 +49,9 @@ jobs:
           if ($shown -ne $name) { throw "open name: $shown" }
           # 기록이 든 폴더는 이름이 바뀌어도 그대로여야 한다
           if (-not (Test-Path "$env:APPDATA/Bokgi/Local State") -or (Test-Path "$env:APPDATA/$name")) { throw 'data folder moved' }
-      - run: npm run smoke -- "$EXE"
+      # 배포용은 디버깅이 막혀 화면을 읽을 수 없다. lock.cjs만 다른 시험용 앱을 여기서 만들어 화면을 보고, 어디에도 올리지 않는다
+      - run: npm ci && npm run dist:smoke -- --win
+      - run: npm run smoke -- "$EXE" dist/smoke/win-unpacked/bokgi.exe
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: smoke-windows, path: desktop/smoke-*.png, retention-days: 3 }

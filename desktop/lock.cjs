@@ -1,0 +1,1 @@
+const{app}=require("electron");if(app.isPackaged&&["remote-debugging-port","remote-debugging-pipe","remote-debugging-address","inspect","inspect-brk","inspect-port","inspect-wait","inspect-brk-node","inspect-publish-uid","debug","debug-brk"].some(s=>app.commandLine.hasSwitch(s)))process.exit(1);module.exports={devTools:!app.isPackaged};

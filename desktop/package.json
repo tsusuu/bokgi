@@ -1,7 +1,7 @@
 {
   "name": "bokgi",
   "productName": "Bokgi",
-  "version": "1.3.14",
+  "version": "1.3.15",
   "description": "배그 전적 검색과 상세 전적 보기",
   "author": "Devsworker",
   "private": true,
@@ -10,13 +10,16 @@
     "start": "electron .",
     "test": "node --test",
     "dist": "electron-builder --publish never",
-    "smoke": "node smoke.mjs"
+    "smoke": "node smoke.mjs",
+    "dist:smoke": "electron-builder --publish never --dir --config smoke.config.cjs"
   },
   "build": {
     "appId": "com.devsworker.bokgi",
     "productName": "Pluno",
     "files": [
       "main.cjs",
+      "lock.cjs",
+      "signed.cjs",
       "preload.cjs",
       "file.cjs",
       "game.cjs",
@@ -28,9 +31,8 @@
       "obs.cjs",
       "record.cjs",
       "display.cjs",
-      "icon.png"
-    ],
-    "extraResources": [
+      "display.ps1",
+      "icon.png",
       {
         "from": "../web/public",
         "to": "web",
@@ -83,12 +85,6 @@
       ]
     },
     "win": {
-      "extraResources": [
-        {
-          "from": "display.ps1",
-          "to": "display.ps1"
-        }
-      ],
       "icon": "icon.ico",
       "target": {
         "target": "nsis",
@@ -108,6 +104,14 @@
       "provider": "github",
       "owner": "tsusuu",
       "repo": "pluno"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
     }
   },
   "devDependencies": {

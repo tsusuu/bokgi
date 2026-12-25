@@ -1,5 +1,1 @@
-/* scripts/ui-font.py로 만든다. Pretendard(SIL OFL, OFL.txt)의 일부 글자 */
-@font-face { font-family: 'UI Sans'; font-weight: 400; font-display: swap; src: url(ui-400.woff2) format('woff2'); }
-@font-face { font-family: 'UI Sans'; font-weight: 500; font-display: swap; src: url(ui-500.woff2) format('woff2'); }
-@font-face { font-family: 'UI Sans'; font-weight: 600; font-display: swap; src: url(ui-600.woff2) format('woff2'); }
-@font-face { font-family: 'UI Sans'; font-weight: 700; font-display: swap; src: url(ui-700.woff2) format('woff2'); }
+@font-face{font-family:"UI Sans";font-weight:400;font-display:swap;src:url(ui-400.woff2) format("woff2")}@font-face{font-family:"UI Sans";font-weight:500;font-display:swap;src:url(ui-500.woff2) format("woff2")}@font-face{font-family:"UI Sans";font-weight:600;font-display:swap;src:url(ui-600.woff2) format("woff2")}@font-face{font-family:"UI Sans";font-weight:700;font-display:swap;src:url(ui-700.woff2) format("woff2")}
