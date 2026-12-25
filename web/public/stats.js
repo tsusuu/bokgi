@@ -1,11 +1,13 @@
 // 내 통계 계산(화면은 app.js). 매치마다 brief로 줄이고 total로 합친다
-import { fights, loadout, person } from './review.js';
+import { fights, loadout, person, realDamage } from './review.js';
 import { FLOORS, METRICS, floorOf } from './rp.js';
 import { USE } from './names.js';
+import { FAR, combat, human } from './combat.js';
+import { grow } from './growth.js';
+import { squad } from './squad.js';
 
-export const BRIEF = 3; // brief가 남기는 값이 바뀌면 올린다
+export const BRIEF = 11; // brief가 남기는 값이 바뀌면 올린다
 // 교전 하나를 [거리 칸, 먼저 맞혔는지, 이겼는지]로. 아무도 눕지 않은 교전은 뺀다
-const FAR = [[0, 50], [50, 100], [100, 200], [200, Infinity]];
 const bout = (f) => (f.down || f.dead ? [[FAR.findIndex(([, b]) => f.dist < b), f.opened ? 1 : 0, f.down > f.dead ? 1 : 0]] : []);
 // 교전들을 칸마다 [이긴 수, 전체]로. 순서는 거리 칸 × (먼저 맞음, 먼저 맞힘)
 const cells = (l) => { const out = FAR.flatMap(() => [[0, 0], [0, 0]]); for (const [far, first, won] of l) { const c = out[far * 2 + first]; c[0] += won; c[1]++; } return out; };
@@ -83,32 +85,46 @@ function scenes(m, team, me) {
   }
   return out.map(({ i, ...x }) => x).sort((a, b) => a.t - b.t);
 }
-export function brief(m, i) {
+// 봇이 있던 매치에는 봇 상대 기록을 뺀 값(bare)을 함께 남긴다
+export function brief(m, i) { const all = summed(m, i), x = human(m, m.players[i].t); return x ? { ...all, bare: fair(m, x, i) } : all; }
+function fair(m, x, i) {
+  const { kills, dmg, guns, at, map, mode, type, rank, st, foes, mates, last, ...g } = summed(x, i), bot = (v) => v >= 0 && m.foe(i, v) && m.players[v].a.startsWith('ai.');
+  // 빗나간 탄은 누구를 쏜 것인지 몰라서 명중률에서는 이 매치를 뺀다(shots: null). 상대가 쓴 총은 봇을 맞힌 것까지 그대로 센다
+  return { ...g, shots: null, guns: guns.map((w) => ({ ...w, shots: w.shots && null })), arsenal: arsenal(m, x.teams.flatMap((t) => (t.id === m.team[i] ? [] : t.members))),
+    kills: Math.max(0, kills - m.kills.filter((k) => k[2] === i && bot(k[3])).length), dmg: Math.max(0, Math.round(dmg - sum(realDamage(m).filter((d) => d[1] === i && bot(d[2])), (d) => d[3] / 10))) };
+}
+// 매치들을 봇 뺀 값으로 바꾼다
+export const barely = (list) => list.map((g) => (g.bare ? { ...g, ...g.bare } : g));
+function summed(m, i) {
   const p = m.players[i], x = person(m, i), item = (name) => m.strings.find((s, n) => m.names[n] === name && /^Item_Weapon_/.test(s)) ?? '';
-  const mine = m.teams.find((t) => t.id === p.t), rest = m.teams.filter((t) => t !== mine), foes = rest.flatMap((t) => t.members), our = fights(m, p.t), their = rest.flatMap((t) => fights(m, t.id));
+  const mine = m.teams.find((t) => t.id === p.t), rest = m.teams.filter((t) => t !== mine), foes = rest.flatMap((t) => t.members), every = new Map(m.teams.map((t) => [t.id, fights(m, t.id)])), our = every.get(p.t), their = rest.flatMap((t) => every.get(t.id));
   return { at: m.at, map: m.map, mode: m.mode, type: m.type, rank: p.r, kills: p.k, dmg: p.dm, shots: x.shots, hits: x.hits, head: x.head,
-    guns: x.guns.filter((g) => g.shots || g.hits).map((g) => ({ ...g, id: item(g.name) })), ranges: x.ranges,
+    guns: x.guns.filter((g) => g.shots || g.hits).map((g) => ({ ...g, id: item(g.name) })),
     st: METRICS.map(([, f]) => f(p) ?? 0), foes: m.type === 'competitive' ? foes.map((o) => m.players[o].a).filter((a) => /^account\./.test(a)) : [], mates: mine.members.filter((o) => o !== i).map((o) => [m.players[o].a, m.name(o)]),
     // 우리 팀(연사는 나)과, 같은 매치의 다른 팀 모두
     ours: cells(our.flatMap(bout)), others: cells(their.flatMap(bout)), long: [longWon(our), longWon(their)], used: longUsed(m, mine.members, our), down: [downs(our), downs(their)], fell: [felled(m, our), felled(m, their)], last: [last4(m, [mine]), last4(m, rest)],
-    spray: m.aimed ? [sprays(m, [i]), sprays(m, foes)] : null, arsenal: arsenal(m, foes), scenes: scenes(m, mine.members, i) };
+    downed: !!m.downed, spray: m.aimed ? [sprays(m, [i]), sprays(m, foes)] : null, arsenal: arsenal(m, foes), scenes: scenes(m, mine.members, i), combat: combat(m, i, (id) => every.get(id)), grow: grow(m, i, x), squad: squad(m, i, (id) => every.get(id)) };
+}
+// 복기할 매치: 아쉽게 진 판(2·3위)과, 딜량이 평소의 1.5배가 넘는데 5위 밖인 판. 이미 본 매치는 뺀다. 셋까지, 최근 것부터
+export function advise(rows, viewed) {
+  const ok = rows.filter((g) => g.state === 'ok' && g.info.rank), usual = [...ok].map((g) => g.info.dmg).sort((a, b) => a - b)[ok.length >> 1];
+  return ok.filter((g) => !g.thin && !viewed.includes(g.id)).flatMap((g) => { const { rank, dmg } = g.info, k = dmg / usual; return rank === 2 || rank === 3 ? [{ g, why: `${rank}등으로 끝남` }] : ok.length >= 5 && usual > 0 && k >= 1.5 && rank > 5 ? [{ g, why: `딜량이 평소의 ${k.toFixed(1)}배, ${rank}등` }] : []; }).sort((a, b) => b.g.at - a.g.at).slice(0, 3);
 }
 const sum = (l, f) => l.reduce((a, x) => a + f(x), 0), mean = (l, f) => (l.length ? sum(l, f) / l.length : null), rate = (a, b) => (b ? a / b : null);
 // 큰 숫자이자 그래프로 고를 수 있는 것 [이름, 매치들 → 값, 보이는 꼴, 낮을수록 좋음]
 const one = (v) => v.toFixed(1), whole = (v) => Math.round(v).toLocaleString('ko-KR'), per = (v) => `${(v * 100).toFixed(1)}%`;
 export const NUMS = [['평균 딜량', (l) => mean(l, (g) => g.dmg), whole], ['평균 킬', (l) => mean(l, (g) => g.kills), one], ['평균 순위', (l) => mean(l.filter((g) => g.rank), (g) => g.rank), one, true],
-  ['명중률', (l) => rate(sum(l, (g) => g.hits), sum(l, (g) => g.shots)), per], ['헤드샷', (l) => rate(sum(l, (g) => g.head), sum(l, (g) => g.hits)), per]];
-// 총마다 합친 것, 딜량이 많은 순
+  ['명중률', (l) => { const x = l.filter((g) => g.shots !== null); return rate(sum(x, (g) => g.hits), sum(x, (g) => g.shots)); }, per], ['헤드샷', (l) => rate(sum(l, (g) => g.head), sum(l, (g) => g.hits)), per], ['K/D', (l) => (l.length ? sum(l, (g) => g.kills) / Math.max(1, sum(l, (g) => g.grow.died)) : null), (v) => v.toFixed(2)]];
+// 총마다 합친 것, 딜량이 많은 순. sure: 쏜 탄을 아는 매치의 명중(명중률은 sure / shots)
 export function guns(list) {
   const by = new Map();
   for (const g of list) for (const w of g.guns) {
-    const x = by.get(w.name) ?? { name: w.name, id: '', games: 0, shots: 0, hits: 0, head: 0, dmg: 0, knocks: 0 };
+    const x = by.get(w.name) ?? { name: w.name, id: '', games: 0, shots: 0, sure: 0, hits: 0, head: 0, dmg: 0, knocks: 0 };
     x.id ||= w.id; x.games++; for (const k of ['shots', 'hits', 'head', 'dmg', 'knocks']) x[k] += w[k];
-    by.set(w.name, x);
+    if (w.shots !== null) x.sure += w.hits; by.set(w.name, x);
   }
   return [...by.values()].sort((a, b) => b.dmg - a.dmg || b.shots - a.shots);
 }
-export const ranges = (list) => (list[0]?.ranges ?? []).map((r, i) => ({ label: r.label, dmg: sum(list, (g) => g.ranges[i].dmg), hits: sum(list, (g) => g.ranges[i].hits) }));
 // 맵마다의 매치들, 많이 한 순
 export const maps = (list) => [...Map.groupBy(list, (g) => g.map)].sort((a, b) => b[1].length - a[1].length);
 // 주마다의 매치들, 오래된 주부터 [월요일, 매치들]. 하루처럼 아침 6시에 바뀐다. 안 한 주는 빠진다

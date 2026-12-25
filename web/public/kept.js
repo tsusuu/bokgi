@@ -23,17 +23,32 @@ export async function past(account, not = []) {
   const list = await Promise.all(ids.map(async (id) => { const info = await load(`row:${id}:${account}`); return info && { id, state: 'ok', at: info.at, info, thin: !have.has(id) }; }));
   return list.filter(Boolean).sort((a, b) => b.at - a.at);
 }
+// 상세 전적이 아직 없는 목록 줄의 때(ms). 줄은 그런 것만 읽는다
+export async function bare(accounts) {
+  const [rows, have] = await Promise.all([keys('row'), packed()]), l = rows.map((k) => k.split(/:(.*)/)).filter(([id, a]) => accounts.includes(a) && !have.has(id));
+  return (await Promise.all(l.map(([id, a]) => load(`row:${id}:${a}`)))).map((x) => x?.at).filter(Boolean);
+}
+// 상세 전적과 목록 줄이 다 있는데 digest의 이 종류를 이 버전으로 세지 않은 것 [{ id, account, at }], 새 매치부터. fit(목록 한 줄): 셀 매치인지
+export async function owed(kind, v, fit) {
+  const have = await packed(), list = [];
+  for (const k of await keys('row')) {
+    const [id, account] = k.split(/:(.*)/); if (!have.has(id) || (await load(`${kind}:${k}`))?.v === v) continue;
+    const r = await load(`row:${k}`); if (r && fit(r)) list.push({ id, account, at: r.at });
+  }
+  return list.sort((a, b) => b.at - a.at);
+}
 async function here(id, account, make) {
   const p = await unpack(id), i = p?.players.findIndex((x) => x.a === account) ?? -1; if (i < 0) return {};
   await rest(); // 압축을 풀어 읽은 일과 같은 프레임에 잇달아 하지 않는다
   const m = new Match(); await paced(m.read(p)); return { of: make(m, i) };
 }
 // 여러 판에서 한 사람의 값을 판마다 하나씩 뽑는다. make(Match, 그 사람 번호)의 결과를 PC에 남겨 다음에는 다시 풀지 않는다. make를 고치면 v를 올린다.
-// 상세 전적이 없는 판과 그 사람이 없는 판은 뺀다. signal: 화면을 떠나면 멈춤, ready: 한 판을 풀기 전에 기다릴 것(앱이 앞에 올 때까지), step(끝낸 수, 전체)
-// 세는 일은 tally.js가 화면과 따로 한다. Worker를 못 띄우면 null을 주고, 화면에서 센다
-function counter(kind, account) {
+// make가 null이면 Worker로만 세고, 못 띄우면 그만둔다. 상세 전적이 없는 판과 그 사람이 없는 판은 뺀다. signal: 화면을 떠나면 멈춤, ready: 한 판을 풀기 전에 기다릴 것(앱이 앞에 올 때까지), step(끝낸 수, 전체)
+// 세는 일은 tally.js가 화면과 따로 한다. Worker를 못 띄우면 null을 주고, 화면에서 센다. signal이 멈추면 세던 매치를 버리고 바로 끝낸다
+function counter(kind, account, signal) {
   if (!globalThis.Worker) return null;
   const w = new Worker('tally.js', { type: 'module' }); let done;
+  signal?.addEventListener?.('abort', () => { w.terminate(); done?.({}); }, { once: true });
   w.onmessage = ({ data }) => done(data); w.onerror = () => done(null);
   return { ask: (id) => new Promise((ok) => { done = ok; w.postMessage({ kind, id, account }); }), end: () => w.terminate() };
 }
@@ -43,8 +58,8 @@ export async function digest(kind, v, account, ids, make, { signal, ready, step 
     const k = `${kind}:${id}:${account}`; let old = await load(k);
     if (old?.v !== v) {
       step?.(n, todo.length); await ready?.(); if (signal?.aborted) break;
-      if (w === undefined) w = counter(kind, account);
-      let got = w && await w.ask(id); if (w && !got) { w.end(); w = null; }
+      if (w === undefined) w = counter(kind, account, signal);
+      let got = w && await w.ask(id); if (w && !got) { w.end(); w = null; } if (!got && !make) break;
       try { got ??= await here(id, account, make); } catch (e) { got = { error: e }; }
       if (got.error) console.error(got.error); if (!got.of) continue;
       old = { v, of: got.of };
@@ -62,8 +77,37 @@ export async function packs() {
   await Promise.all((await all('row')).map(async (k) => { const r = await get(`row:${k}`); if (r?.at) at.set(k.split(':')[0], r.at); }));
   return Promise.all(ids.map(async (id) => ({ id, size: (await get(`pack:${id}`))?.size ?? 0, at: at.get(id) })));
 }
-// 상세 전적만 지운다. 목록 한 줄은 작아서 남긴다
-export async function drop(ids) { const t = (await db).transaction('kept', 'readwrite'), s = t.objectStore('kept'); for (const id of ids) s.delete(`pack:${id}`); return new Promise((ok, no) => { t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error); }); }
+// ── 휴지통 ── 지운 것은 30일 동안 둔다. trash:<지운 때>-<글자> 하나에 { kind, ids, ... }, 그 상세 전적은 bin:<판>. 지운 것이라 백업에는 넣지 않는다
+const HOLD = 30 * 86_400_000;
+const change = async (fn) => { const t = (await db).transaction('kept', 'readwrite'); fn(t.objectStore('kept')); return new Promise((ok, no) => { t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error); }); };
+const move = (s, from, to) => { const r = s.get(from); r.onsuccess = () => { if (!r.result) return; s.put(r.result, to); s.delete(from); }; }; // 한 묶음(transaction) 안이라 도중에 꺼져도 한쪽에는 남는다
+const madeAt = (k) => Number(k.split('-')[0]);
+// ids: 상세 전적도 함께 지울 판. 목록 한 줄은 작아서 남긴다
+export const toss = (kind, data, ids = []) => change((s) => { s.put({ ...data, kind, ids }, `trash:${Date.now()}-${Math.random().toString(36).slice(2, 8)}`); for (const id of ids) move(s, `pack:${id}`, `bin:${id}`); });
+export const trashed = async () => (await Promise.all((await all('trash')).map(async (key) => ({ ...await kept('readonly', (s) => s.get(`trash:${key}`)), key, at: madeAt(key) })))).filter((x) => x.kind).sort((a, b) => b.at - a.at);
+export const untoss = ({ key, ids }) => change((s) => { s.delete(`trash:${key}`); for (const id of ids) move(s, `bin:${id}`, `pack:${id}`); });
+// 완전히 지운다. keys가 없으면 30일이 지난 것만. 다시 받았다가 또 지운 판은 남은 쪽이 쓰므로 둔다
+export async function burn(keys) {
+  const gone = new Set(keys ?? (await all('trash')).filter((k) => madeAt(k) < Date.now() - HOLD)); if (!gone.size) return;
+  const list = await trashed(), used = new Set(list.filter((x) => !gone.has(x.key)).flatMap((x) => x.ids));
+  await change((s) => { for (const x of list) if (gone.has(x.key)) { s.delete(`trash:${x.key}`); for (const id of x.ids) if (!used.has(id)) s.delete(`bin:${id}`); } });
+}
+
+// 저장된 것을 하나씩 모두 풀어 본다. 읽기만 한다. { good: [{ id, at, dur }], bad: 깨진 상세 전적의 판 번호, rows: 판 → { at, who: 계정들 }, torn: 깨진 목록 줄 [판, 계정] }
+export async function audit(step, ready) {
+  const get = (k) => kept('readonly', (s) => s.get(k)), good = [], bad = [], rows = new Map(), torn = [];
+  for (const k of await all('row')) {
+    const [, id, who] = k.match(/^([^:]*):?(.*)$/), r = await get(`row:${k}`).catch(() => null);
+    if (!Number.isFinite(r?.at)) torn.push([id, who]); else rows.set(id, { at: r.at, who: [...rows.get(id)?.who ?? [], who] });
+  }
+  const ids = await all('pack');
+  for (const [n, id] of ids.entries()) {
+    step(n, ids.length); await ready(); await rest();
+    const p = await get(`pack:${id}`).then(unzip).catch(() => null); // 파일이 깨진 것도, 읽히지 않는 것도
+    if (p?.id === id && Number.isFinite(p.at) && Array.isArray(p.players) && Array.isArray(p.tracks)) good.push({ id, at: p.at, dur: p.dur }); else bad.push(id);
+  }
+  return { good, bad, rows, torn };
+}
 
 // 백업 파일: MAGIC · 목록 크기(uint32) · 목록(gzip JSON) · 상세 전적들을 이어 붙인 것. 상세 전적은 한 판씩만 읽어 수백 MB여도 메모리를 쓰지 않는다
 // 목록: { v, rows: { '<판>:<계정>': 목록 한 줄 }, packs: [[판, 크기]], ...more }. digest가 남긴 것은 다시 계산할 수 있어 뺀다

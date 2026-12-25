@@ -2,7 +2,7 @@
 import { onPC } from './move.js';
 const spot = location.hash.slice(1), who = /^p-([\w-]+)$/.exec(spot)?.[1], web = who ? `/player#${who}` : `/#${spot}`, link = `bokgi://open/${spot}`; // 사람 전적은 웹에서 player.js가 보인다
 document.getElementById('web').href = web; document.getElementById('app').href = link;
-if (!onPC()) location.replace(web);
+if (!onPC()) { document.querySelector('.hop').classList.add('bare'); location.replace(web); } // 휴대폰에는 앱이 없어 웹이 뜰 때까지 로고만 보인다
 else {
   // 앱이 있는지는 브라우저가 알려 주지 않는다. 앱이나 확인 창이 앞으로 나오면 이 창이 초점을 잃는 것으로 안다
   const timer = setTimeout(() => location.replace(web), 2000);

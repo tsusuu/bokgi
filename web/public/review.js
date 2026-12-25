@@ -1,9 +1,11 @@
 // 판 하나를 복기용으로 분석한다. 화면 없이 계산만 하며 시간은 판 시작 뒤 0.1초 단위, 거리는 m. 기록에 없는 것(시선, 벽에 가림, 음성)은 추측하지 않는다.
 export const clock = (t) => `${String(Math.floor(t / 600)).padStart(2, '0')}:${String(Math.floor(t / 10) % 60).padStart(2, '0')}`;
 export const MAPS = { Baltic_Main: ['에란겔', 8160, 'Erangel_8160'], Erangel_Main: ['에란겔', 8160, 'Erangel_8160'], Desert_Main: ['미라마', 8160, 'Miramar_Main'], Tiger_Main: ['태이고', 8160, 'Taego_Main'], Neon_Main: ['론도', 8160, 'Rondo_Main'], DihorOtok_Main: ['비켄디', 8160, 'Vikendi_Main'], Kiki_Main: ['데스턴', 8160, 'Deston_Main'], Savage_Main: ['사녹', 4080, 'Sanhok_Main'], Chimera_Main: ['파라모', 3060, 'Paramo_Main'], Summerland_Main: ['카라킨', 2040, 'Karakin_Main'], Heaven_Main: ['헤이븐', 1020, null] };
+import ITEMS from './items.js';
 import { label } from './pack.js';
 const KINDS = [[/BlueZoneGrenade/, '블루존 수류탄'], [/BlueZone/, '자기장'], [/RedZone|BlackZone/, '폭격'], [/Drown/, '익사'], [/Fall/, '추락'], [/Vehicle/, '차량'], [/Grenade/, '수류탄'], [/Molotov|Fire/, '화염'], [/Panzer/, '판처파우스트'], [/Punch|Kick|Melee/, '근접'], [/Mortar/, '박격포'], [/DBNO|Groggy/, '과다출혈']];
-const UTIL = /Grenade|Molotov|Fire|Panzer|Mortar|C4|Sticky/;
+for (const x of ITEMS.throws) if (x.hurt) KINDS.push([new RegExp(x.hurt), x.name]); // 위의 이름에 걸리지 않는 것만
+const THROWS = new Set(ITEMS.throws.map((x) => x.id)), UTIL = new RegExp(['Grenade|Molotov|Fire|Panzer|Mortar|C4|Sticky', ...ITEMS.throws.flatMap((x) => x.hurt ?? [])].join('|'));
 // 탈것 모양. 기록의 이름으로 나누고, 나머지 탈것은 차로 본다(박격포는 탈것이 아님)
 const RIDE = [[/^(parachute|MortarPawn)/, null], [/BRDM/, 'brdm'], [/Motorglider/, 'glider'], [/EmergencyPickup/, 'pickup'], [/RedeployAircraft/, 'redeploy'], [/Aircraft/, 'air'], [/Airboat/i, 'airboat'], [/AquaRail/, 'aqua'], [/Boat|PG117/, 'boat'], [/Bicycle|MountainBike/, 'bicycle'], [/Scooter/, 'scooter'], [/ATV/, 'atv'], [/Snowmobile|Snowbike/, 'snow'], [/Motorbike|Dirt_?bike|Bike|Panigale|RoadGlide/i, 'moto'], [/Buggy/, 'buggy'],
   [/Van_|PicoBus|Tuk|LootTruck/, 'van'], [/Pickup|Porter|Rony/, 'truck'], [/Uaz|Niva|Urus|Cayenne|DBX|Blanc/i, 'suv'], [/./, 'car']];
@@ -13,7 +15,7 @@ const avg = (l) => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : 0);
 export function upto(l, v, key = (x) => x) { let lo = 0, hi = l.length; while (lo < hi) { const m = (lo + hi) >> 1; if (key(l[m]) <= v) lo = m + 1; else hi = m; } return lo - 1; }
 
 // 도핑 게이지 충전량. 배그 기록에 게이지가 없어 먹은 시각으로 계산한다: 3초에 1씩 줄고 기절하거나 죽으면 0
-const BOOST = { Item_Boost_EnergyDrink_C: 40, Item_Boost_PainKiller_C: 60, Item_Boost_AdrenalineSyringe_C: 100 };
+const BOOST = Object.fromEntries(ITEMS.heals.filter((x) => x.power).map((x) => [x.id, x.power]));
 
 // 대회 순위 점수(SUPER 규정). 킬은 1점
 export const PLACE = [10, 6, 5, 4, 3, 2, 1, 1];
@@ -22,6 +24,12 @@ export const PLACE = [10, 6, 5, 4, 3, 2, 1, 1];
 export const run = (g) => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
 export const rest = () => globalThis.scheduler?.yield?.() ?? new Promise((ok) => { setTimeout(ok); });
 export async function paced(g, on = () => true) { for (let end = performance.now() + 2; ;) { const r = g.next(); if (r.done) return r.value; if (performance.now() > end) { await rest(); if (!on()) return; end = performance.now() + 2; } } }
+
+// 2026-12-24 전에 받은 묶음: 상자의 일부만 꺼내면 실제로 꺼낸 수 바로 뒤에 상자의 전체 수가 한 줄 더 있다. 뒤의 것을 뺀다
+function single(rows) {
+  const last = new Map();
+  return rows.filter((r) => { const k = `${r[1]}:${r[2]}`, p = last.get(k); last.set(k, r); if (!p || p[3] <= 0 || r[3] <= p[3] || r[0] - p[0] > 1) return true; if (r[4]) p[4] = 1; return false; });
+}
 
 // new Match(판), 또는 나눠서: const m = new Match(); await paced(m.read(판))
 export class Match {
@@ -32,6 +40,8 @@ export class Match {
     const back = (rows) => { let t = 0; return rows.map(([d, ...r]) => [t += d, ...r]); };
     for (const k of ['zones', 'phases', 'shots', 'dmg', 'knocks', 'kills', 'revives', 'throws', 'uses', 'items', 'wears', 'rides', 'drops', 'armor', 'cars']) { this[k] = back(p[k]); yield; }
     this.rounds = p.ammo ? back(p.ammo) : null; // 주운 탄. 예전 묶음에는 없다
+    this.downed = p.downed ? back(p.downed) : null; // 기절한 사람을 맞힌 것. 이것도 예전 묶음에는 없다
+    if (!p.once) { this.items = single(this.items); this.rounds &&= single(this.rounds); const n = new Map(this.rounds?.map((r) => [r.slice(0, 3).join(), r[3]])); for (const r of this.items) if (r[4]) r[3] = n.get(r.slice(0, 3).join()) ?? r[3]; }
     const each = function* (l, f) { const out = []; for (const [i, x] of l.entries()) { out.push(f(x, i)); yield; } return out; };
     this.tracks = yield* each(p.tracks, (f) => { const l = []; let a = [0, 0, 0, 0]; for (let i = 0; i < f.length; i += 6) { a = a.map((v, k) => v + f[i + k]); l.push({ t: a[0], x: a[1], y: a[2], z: a[3], hp: f[i + 4], st: f[i + 5] }); } return l; });
     this.end = Math.max(p.dur * 10, this.kills.at(-1)?.[0] ?? 0);
@@ -110,7 +120,7 @@ export class Match {
   cause(kind, causer) { const k = this.strings[kind]; return /^Damage_Gun/.test(k) ? this.names[causer] : KINDS.find(([re]) => re.test(k))?.[1] ?? '기타'; }
   isGun(d) { return /^Damage_Gun/.test(this.strings[d[4]]); }
   foe(a, b) { return a >= 0 && b >= 0 && this.team[a] !== this.team[b]; }
-  name(i) { return this.players[i]?.n ?? '자기장·환경'; }
+  name(i) { return this.players[i] ? this.mask?.(i) ?? this.players[i].n : '자기장·환경'; } // mask: 스트리머 모드에서 보일 이름(veil.js)
   // 최종 등수가 미리 보이지 않게 등수가 아니라 팀 번호로 부른다
   tag(i) { return `${this.team[i]}팀 ${this.name(i)}`; }
   // 사람마다 그 시점까지 한 킬·어시스트·기절. 예전에 저장한 판에는 어시스트 때가 없다(null)
@@ -123,7 +133,7 @@ export class Match {
   // 팀 이름: 팀원이 가장 많이 속한 클랜, 없으면 명단 첫 사람의 닉네임. clans: { 계정: 클랜 이름 }
   teamName(id, clans = {}) {
     const l = this.teams.find((x) => x.id === id).members, n = new Map();
-    for (const i of l) { const c = clans[this.players[i].a]; if (c) n.set(c, (n.get(c) ?? 0) + 1); }
+    for (const i of l) { const c = clans[this.players[i].a]; if (c && (this.open?.(i) ?? true)) n.set(c, (n.get(c) ?? 0) + 1); }
     return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? this.name(l[0]);
   }
   // 그 시점의 순위(PGC 중계 방식): 킬 점수 + 지금까지 확보한 등수 점수. 탈락해도 점수가 높으면 제자리
@@ -174,7 +184,7 @@ function* fighting(m, team, not) {
     const felled = (mine) => new Set(g.filter((e) => e.k !== 'hit' && ours.has(e.a) === mine).map((e) => e.v)).size;
     const members = m.aliveIn(team, t0), pts = members.map((i) => m.pos(i, t0)), main = foes[0];
     let spread = 0; pts.forEach((a, i) => pts.slice(i + 1).forEach((b) => { spread = Math.max(spread, hyp(a, b)); }));
-    // 우리 기절: 10초 안에 눕힌 사람을 되갚았는지, 그때 팀원이 얼마나 떨어져 있었는지
+    // 우리 기절: 10초 안에 눕힌 사람을 복수했는지, 그때 팀원이 얼마나 떨어져 있었는지
     const lost = g.filter((e) => e.v >= 0 && ours.has(e.v) && (e.k === 'knock' || (e.k === 'kill' && !m.knocks.some((x) => x[2] === e.v && x[0] <= e.t && x[0] > e.t - 1800)))).map((e) => {
       const back = ev.find((x) => x.k !== 'hit' && x.v === e.a && ours.has(x.a) && x.a !== e.v && x.t >= e.t && x.t <= e.t + TRADE), d = m.downs[e.v].find((x) => x[0] === e.t);
       return { t: e.t, who: e.v, by: e.a, w: e.w, dist: e.dist, trade: back ? (back.t - e.t) / 10 : null, tradeBy: back?.a ?? null, mate: m.mate(e.v, e.t), end: d?.[3] ?? '사망', took: d ? (d[1] - d[0]) / 10 : 0 };
@@ -226,11 +236,11 @@ export function killfeed(m, team) {
     ...m.revives.filter((r) => has(r[2])).map((r) => ({ t: r[0], a: r[1], v: r[2], tag: '부활', mine: true, good: 1, text: `${tag(r[1])} → ${tag(r[2])} 부활`, sub: '' }))].sort((a, b) => a.t - b.t);
 }
 
-// 교전 한 번의 진행: 선타 → 기절·부활·확킬·어나더 → 종료. 기절한 사람이 나중에 부활하거나 죽은 것까지 넣는다
+// 교전 한 번의 진행: 선공 → 기절·부활·확킬·어나더 → 종료. 기절한 사람이 나중에 부활하거나 죽은 것까지 넣는다
 function story(m, f, ours, team, dead) {
   const out = [], n = (i) => (m.players[i] && !ours.has(i) ? m.tag(i) : m.name(i)), add = (t, k, good, text, sub, who, x) => out.push({ t, k, good, text, sub, who, ...x }), side = (v) => (ours.has(v) ? -1 : 1), list = (...l) => l.filter(Boolean).join(', '), gun = (w, dist, head) => list(`${w}${dist ? ` ${dist}m` : ''}`, head && '헤드샷');
   const first = f.ev.find((e) => e.k === 'hit') ?? f.ev[0];
-  add(f.t0, 'open', f.opened ? 1 : -1, f.opened ? '선타' : '선타 허용', `${n(first.a)} → ${n(first.v)}, ${gun(first.w, Math.round(f.dist), first.head)}`, undefined, { a: first.a, v: first.v, w: first.w, dist: Math.round(f.dist), tag: '선타' });
+  add(f.t0, 'open', f.opened ? 1 : -1, f.opened ? '선공' : '선공 허용', `${n(first.a)} → ${n(first.v)}, ${gun(first.w, Math.round(f.dist), first.head)}`, undefined, { a: first.a, v: first.v, w: first.w, dist: Math.round(f.dist), tag: '선공' });
   for (const x of f.third) add(x.first, 'third', -1, '어나더', n([...x.who][0]));
   const kill = (t, a, v, w, dist) => {
     if (dead.has(`${v} ${t}`)) return;
@@ -258,8 +268,8 @@ function story(m, f, ours, team, dead) {
 function judge(m, f) {
   const out = [], s = (x) => `${Math.round(x)}`;
   if (f.small) return out;
-  if (f.opened && f.down > f.dead) out.push([1, '선타 후 교전 승']);
-  if (!f.opened && f.dead) out.push([-1, `선타 허용 (${m.name(f.opener)})`]);
+  if (f.opened && f.down > f.dead) out.push([1, '선공 후 교전 승']);
+  if (!f.opened && f.dead) out.push([-1, `선공 허용 (${m.name(f.opener)})`]);
   const un = f.lost.filter((l) => l.trade === null);
   if (f.lost.length && !un.length) out.push([1, `트레이드 ${f.lost.length}/${f.lost.length}`]);
   else if (un.length) out.push([-1, `트레이드 ${f.lost.length - un.length}/${f.lost.length}`]);
@@ -334,13 +344,18 @@ export function killers(m, team) {
   return [...by.values()].sort((a, b) => b.knock + b.kill - a.knock - a.kill);
 }
 
-// 총 → 탄종. 여기 없는 총(새로 나온 총, 유탄·신호탄)은 '기타 탄'
-const CALIBER = Object.fromEntries(Object.entries({ '5.56mm': 'HK416 SCAR-L M16A4 G36C QBZ95 K2 FAMASG2 AUG M249 Mini14 QBU88 Mk12', '7.62mm': 'AK47 BerylM762 ACE32 Mk14 FNFal SKS Dragunov Mk47Mutant Groza Kar98k M24 Mosin DP28 RPD MG3 NagantM1895',
-  '9mm': 'UZI Vector MP5K MP9 JS9 BizonPP19 VSS M9 G18 vz61Skorpion', '.45 ACP': 'UMP Thompson M1911 DesertEagle Rhino Win1894', '5.7mm': 'P90', '12게이지': 'Saiga12 Winchester Berreta686 DP12 OriginS12 Sawnoff', '.300 매그넘': 'AWM', '.50 BMG': 'L6', '볼트': 'Crossbow' }).flatMap(([c, guns]) => guns.split(' ').map((g) => [g, c])));
-// 탄종마다 누가 몇 발 쐈는지. 많이 쏜 탄부터
-export function ammo(m, members) {
+// 탄마다 [이름, 쏘는 총]. 2026-12-24에 경쟁전 1,550판에서 총마다 쏜 사람이 주운 탄, 장전한 탄과 견줬다(M1911·Rhino·L6는 주운 기록이 없어 확인 못 함)
+export const ROUNDS = Object.fromEntries(ITEMS.ammo.map((a) => [a.id, [a.name, ITEMS.guns.filter((g) => g.ammo === a.id).flatMap((g) => [g.id, ...(g.skins ?? [])]).join(' ')]]));
+// 총 → 탄종 이름. 여기 없는 총(새로 나온 총, 유탄·신호탄)은 '기타 탄'
+const CALIBER = Object.fromEntries(Object.values(ROUNDS).flatMap(([name, guns]) => guns.split(' ').map((g) => [g, name])));
+// 탄종 글자를 색 있는 조각으로. 색과 순서는 어디서나 같다. '7.62mm×3 5.56mm×1' → 5.56mm ×1, 7.62mm ×3
+export const TINT = Object.fromEntries(ITEMS.ammo.filter((x) => x.tint).map((x) => [x.name, x.tint])), ORDER = Object.values(ROUNDS).map(([name]) => name);
+export const roundsOf = (text) => [...text.matchAll(/(.+?)(?:×(\d+)(?: |$)|$)/g)].map(([, name, n]) => [name, n]).sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
+export const rounds = (h, text) => h('span.rounds', {}, roundsOf(text).flatMap(([name, n]) => [h('span', { style: `--c:${TINT[name] ?? '#b9c4cc'}` }, name, n && h('b', {}, `×${n}`)), ' ']));
+// 탄종마다 누가 몇 발 쐈는지(from부터 to까지). 많이 쏜 탄부터
+export function ammo(m, members, from = 0, to = Infinity) {
   const by = new Map();
-  for (const [, i, id] of m.shots) if (members.includes(i)) {
+  for (const [t, i, id] of m.shots) if (members.includes(i) && t >= from && t <= to) {
     const c = CALIBER[m.strings[id].match(/^Item_Weapon_(.+?)(?:_1)?_C$/)?.[1]] ?? '기타 탄', x = by.get(c) ?? { name: c, n: 0, who: {} };
     x.n++; x.who[i] = (x.who[i] ?? 0) + 1; by.set(c, x);
   }
@@ -350,7 +365,7 @@ export function ammo(m, members) {
 const RANGES = [[0, 50], [50, 100], [100, 200], [200, Infinity]];
 // 산탄총은 알갱이마다 피해가 적힌다. 명중은 한 발에 한 번만 세고, 알갱이 하나라도 머리면 헤드샷으로 본다
 const PELLETS = /^Weap(Saiga12|Winchester|Berreta686|DP12|OriginS12|Sawnoff)/;
-function struck(m, gun) {
+export function struck(m, gun) {
   const by = new Map();
   for (const d of gun) { const s = m.strings[d[5]], k = PELLETS.test(s) ? `${d[0]}${s}` : d, x = by.get(k); if (!x || (m.strings[d[6]] === 'HeadShot' && m.strings[x[6]] !== 'HeadShot')) by.set(k, d); }
   return [...by.values()];
@@ -382,11 +397,11 @@ export function loadout(m, i, t) {
     if (at > t) break;
     if (p !== i || at < born) continue;
     const s = m.strings[id];
-    if (op === 1) { if (/^Item_Weapon/.test(s)) { if (NOT_GUN.test(s)) continue; if (!guns.has(s)) guns.set(s, { id: s, name: m.names[id], parts: new Set() }); } else gear.set(s.split('_')[1], id); }
+    if (op === 1) { if (/^Item_Weapon/.test(s)) { if (NOT_GUN.test(s) || THROWS.has(s)) continue; if (!guns.has(s)) guns.set(s, { id: s, name: m.names[id], parts: new Set() }); } else gear.set(s.split('_')[1], id); }
     else if (op === 0) { guns.delete(s); if (gear.get(s.split('_')[1]) === id) gear.delete(s.split('_')[1]); }
     else { const w = guns.get(m.strings[parent]); if (w) op === 3 ? w.parts.add(id) : w.parts.delete(id); }
   }
-  const put = (id, n) => { if (/^Item_(Heal|Boost)|Bomb|Grenade|Molotov|FlashBang|C4/.test(m.strings[id]) && !/_Ammo/.test(m.strings[id])) bag.set(id, Math.max(0, (bag.get(id) ?? 0) + n)); };
+  const put = (id, n) => { if ((THROWS.has(m.strings[id]) || /^Item_(Heal|Boost)|Bomb|Grenade|Molotov|FlashBang|C4/.test(m.strings[id])) && !/_Ammo/.test(m.strings[id])) bag.set(id, Math.max(0, (bag.get(id) ?? 0) + n)); };
   for (const [l, f] of [[m.items, (x) => x[3]], [m.uses, () => -1], [m.throws, () => -1]]) for (const x of l) { if (x[0] > t) break; if (x[1] === i && x[0] >= born) put(x[2], f(x)); }
   const it = (id) => ({ id: m.strings[id], name: m.names[id] }), nth = (list, s) => list.findIndex((x) => s.includes(x));
   const have = [...bag].filter((x) => x[1]).map(([id, n]) => ({ ...it(id), n })).sort((a, b) => nth(BAG, a.id) - nth(BAG, b.id)), heal = (x) => /^Item_(Heal|Boost)/.test(x.id);
@@ -414,3 +429,141 @@ export function moments(m, team, fs = fights(m, team), rs = rotations(m, team)) 
 }
 // 한 팀을 볼 때 쓰는 것: 교전, 자기장, 장면
 export function* reading(m, team) { const fights = yield* fighting(m, team), rots = yield* rotating(m, team); yield; return { fights, rots, mom: moments(m, team, fights, rots) }; }
+
+// ── 리플레이 묶음 ──
+const NEAR = 300, PASS = 150, SPLIT = 100; // 주변 교전으로 볼 거리, 근접 팀으로 볼 거리, 팀 라인이 빨개지는 거리(m)
+// 볼 것이 있는 구간 [시작, 끝]: 우리 팀이 낀 피해·기절·킬·부활, 300m 안의 다른 팀 교전. 나머지는 빨리 넘겨도 된다
+export function busy(m, team) {
+  const members = m.teams.find((x) => x.id === team).members, has = (i) => m.team[i] === team, at = [];
+  const close = (t, i) => { const p = i >= 0 && m.pos(i, t); return !!p && members.some((j) => { const q = m.alive(j, t) && m.pos(j, t); return q && hyp(p, q) < NEAR; }); };
+  for (const [l, a, v] of [[m.dmg, 1, 2], [m.knocks, 1, 2], [m.kills, 1, 3], [m.revives, 1, 2]]) for (const x of l) if (has(x[a]) || has(x[v]) || (m.foe(x[a], x[v]) && close(x[0], x[v]))) at.push(x[0]);
+  const out = []; for (const t of at.sort((a, b) => a - b)) { const o = out.at(-1), from = Math.max(0, t - 100), to = t + 60; if (o && from <= o[1]) o[1] = Math.max(o[1], to); else out.push([from, to]); }
+  return out;
+}
+// 합류 병목: 팀이 이동을 시작한 뒤(서클 공개 후 80m) 모두가 다시 서로 100m 안으로 이어질 때까지 20초 넘게 걸린 구간 { t, to, who: 늦은 사람들, far: 가장 멀 때(m), foot: 걸어서였는지, took: 그동안 주운 횟수 }
+// 팀이 200m 넘게 옮겨 간 것만. 늦은 사람이 도중에 눕거나 죽으면 합류가 아니라서 뺀다. rs: rotations
+export function* joins(m, team, rs) {
+  const members = m.teams.find((x) => x.id === team).members, out = [];
+  // 100m 안으로 이어진 무리들. 큰 무리가 앞
+  const packs = (t) => { const left = members.filter((i) => t >= m.landed[i] && m.alive(i, t) && !m.down(i, t)).map((i) => [i, m.pos(i, t)]), l = []; while (left.length) { const p = [left.pop()]; for (const [, a] of p) for (let k = left.length - 1; k >= 0; k--) if (hyp(a, left[k][1]) <= SPLIT) p.push(...left.splice(k, 1)); l.push(p); } return l.sort((a, b) => b.length - a.length); };
+  let free = 0;
+  for (const [k, r] of rs.entries()) {
+    if (r.move === null) continue; const stop = rs[k + 1]?.move ?? m.end; let from = null, was = null;
+    for (let t = Math.max(r.move, free); t <= m.end && (from !== null || t < stop); t += 20) {
+      yield; const l = packs(t);
+      if (l.length > 1) { from ??= t; was = l; free = t; continue; }
+      if (from === null) continue;
+      const at = l.length && m.center(l[0].map((x) => x[0]), t), all = was.flat().length, a = m.center(members.filter((i) => m.alive(i, r.move)), r.move);
+      // 무리의 크기가 같으면 모인 곳에서 더 먼 쪽이 늦은 쪽
+      const off = (p) => hyp(m.center(p.map((x) => x[0]), t - 60), at), late = at && (was[0].length > was[1].length ? was.slice(1).flat() : was.filter((p) => p.length === was[0].length).sort((x, y) => off(x) - off(y)).slice(1).flat()).map((x) => x[0]);
+      if (at && l[0].length >= all && t - from >= 200 && hyp(a, at) > 200) {
+        let foot = 0, n = 0, far = 0; for (let u = from; u < t; u += 20) for (const i of late) { n++; if (!m.ride(i, u)) foot++; const d = m.mate(i, u), rest = members.filter((j) => !late.includes(j) && m.alive(j, u)).map((j) => hyp(m.pos(i, u), m.pos(j, u))); far = Math.max(far, rest.length ? Math.min(...rest) : d ?? 0); }
+        out.push({ t: from, to: t, who: late, far, foot: foot * 2 > n, took: m.items.filter((x) => x[0] >= from && x[0] < t && x[3] > 0 && late.includes(x[1])).length });
+      }
+      from = null; free = t + 20;
+    }
+  }
+  return out;
+}
+// 근접 팀: 150m 안까지 왔지만 앞뒤 1분 동안 서로 피해를 주고받지 않은 팀 { team, t(가장 가까웠던 때), d, i(우리 쪽), j(그 팀 쪽), from, to }
+export function* passed(m, team) {
+  const mine = m.teams.find((x) => x.id === team).members, open = new Map(), out = [], up = (l, t) => l.filter((i) => t >= m.landed[i] && m.alive(i, t)).map((i) => [i, m.pos(i, t)]).filter(([, p]) => p);
+  for (let t = 600; t <= m.end; t += 20) {
+    yield; const us = up(mine, t); if (!us.length) continue;
+    for (const x of m.teams) {
+      if (x.id === team) continue; let d = PASS, by = null;
+      for (const [j, q] of up(x.members, t)) for (const [i, p] of us) { const v = hyp(p, q); if (v < d) { d = v; by = [i, j]; } }
+      if (!by) continue;
+      let o = open.get(x.id); if (!o || t - o.to > 600) { o = { team: x.id, t, d, i: by[0], j: by[1], from: t, to: t }; open.set(x.id, o); out.push(o); }
+      o.to = t; if (d < o.d) Object.assign(o, { t, d, i: by[0], j: by[1] });
+    }
+  }
+  const met = m.dmg.filter((e) => m.foe(e[1], e[2]) && (m.team[e[1]] === team || m.team[e[2]] === team));
+  return out.filter((o) => !met.some((e) => e[0] >= o.from - 600 && e[0] <= o.to + 600 && (m.team[e[1]] === o.team || m.team[e[2]] === o.team)));
+}
+// 던진 것 하나(throws의 줄)가 다른 팀에 준 피해. 터진 때를 모르면 0
+const BLAST = new Map(ITEMS.throws.filter((x) => x.hurt).map((x) => [x.id, new RegExp(x.hurt)]));
+export function blast(m, [, who, item, from, , , to]) {
+  const kind = BLAST.get(m.strings[item]); if (from === undefined || !kind) return 0;
+  return Math.round(m.dmg.reduce((a, d) => (d[0] >= from - 1 && d[0] <= to + 1 && d[1] === who && m.foe(who, d[2]) && kind.test(m.strings[d[4]]) ? a + d[3] / 10 : a), 0));
+}
+// 우리 팀이 알던 적: 10초 안에 우리와 피해를 주고받은 사람
+export function known(m, team, t) {
+  const out = new Set();
+  for (let k = upto(m.dmg, t, (d) => d[0]); k >= 0 && m.dmg[k][0] > t - 100; k--) { const [, a, v] = m.dmg[k]; if (m.foe(a, v)) { if (m.team[a] === team) out.add(v); else if (m.team[v] === team) out.add(a); } }
+  return out;
+}
+// 팀끼리의 킬 [잡은 팀, 잡힌 팀, 수]. 많은 순
+export function hunts(m) {
+  const by = new Map(); for (const k of m.kills) if (m.foe(k[2], k[3])) { const a = m.team[k[2]], b = m.team[k[3]], key = `${a}:${b}`, o = by.get(key) ?? [a, b, 0]; o[2]++; by.set(key, o); }
+  return [...by.values()].sort((x, y) => y[2] - x[2]);
+}
+// 교전에서 가장 많이 주고받은 팀과의 흐름, 1초마다. near: [때, 서 있는 사람끼리 가장 가까운 거리], men: 싸울 수 있는(기절하지 않은) 인원이 바뀐 때 [때, 우리, 상대]
+export function flow(m, f) {
+  const up = (id, t) => m.aliveIn(id, t).filter((i) => !m.down(i, t)), near = [], men = [], foe = f.foes[0].team;
+  for (let t = f.t0; ; t = Math.min(t + 10, f.t1)) {
+    const a = up(f.team, t), b = up(foe, t), l = a.flatMap((i) => b.map((j) => { const p = m.pos(i, t), q = m.pos(j, t); return p && q ? hyp(p, q) : Infinity; })), d = Math.min(...l), was = men.at(-1);
+    if (d < Infinity) near.push([t, d]); if (was?.[1] !== a.length || was?.[2] !== b.length) men.push([t, a.length, b.length]); if (t >= f.t1) return { foe, near, men };
+  }
+}
+// 한 사람의 체력 교환 { t, n: 잃은 것은 음수, by: 때린 사람(-1 환경), w: 무엇에, hp: 그 뒤 체력 } 또는 { t, k: '기절'·'부활'·'사망' }. 회복은 기록된 체력이 오른 만큼이고 w는 그동안 쓴 물건들
+export function ledger(m, i) {
+  const out = [], hits = m.dmg.filter((d) => d[2] === i && !m.downs[i].some(([a, b]) => d[0] > a && d[0] <= b)), uses = m.uses.filter((u) => u[1] === i && /^Item_(Heal|Boost)_/.test(m.strings[u[2]]));
+  // 맞은 기록에는 맞기 직전 체력이 함께 적힌다. 같은 때의 줄은 첫 줄만 본다
+  const tr = m.tracks[i].filter((q, k, l) => q.t >= m.landed[i] && q.t !== l[k - 1]?.t), after = (t) => tr[upto(tr, t, (q) => q.t) + 1]?.hp ?? null;
+  for (const d of hits) { const w = m.cause(d[4], d[5]), o = out.at(-1), hp = after(d[0]); if (o && o.by === d[1] && o.w === w && d[0] - o.end <= 50) { o.n -= d[3] / 10; o.end = d[0]; o.hp = hp; } else out.push({ t: d[0], end: d[0], n: -d[3] / 10, by: d[1], w, hp }); }
+  let run = null, h = 0;
+  for (let k = 1; k < tr.length; k++) {
+    const [a, b] = [tr[k - 1], tr[k]]; let lost = 0; while (h < hits.length && hits[h][0] < b.t) { if (hits[h][0] >= a.t) lost += hits[h][3] / 10; h++; }
+    if (lost) run = null; if (a.st & 4 || b.st & 4 || !m.lives[i].some(([x, y]) => a.t >= x && b.t < y)) { run = null; continue; }
+    const n = b.hp - a.hp + lost; if (lost ? n < 2 : n <= 0) continue; // 피해와 섞인 1은 반올림일 수 있다
+    if (run && a.t - run.end <= 300) { run.n += n; run.end = b.t; run.hp = b.hp; } else out.push(run = { t: a.t, end: b.t, n, heal: true, hp: b.hp });
+  }
+  const heals = out.filter((o) => o.heal).sort((a, b) => a.t - b.t); heals.forEach((o, k) => { const names = uses.filter((u) => u[0] > (heals[k - 1]?.end ?? 0) && u[0] <= o.end).map((u) => m.names[u[2]]); o.w = [...new Set(names)].map((x) => { const c = names.filter((y) => y === x).length; return c > 1 ? `${x} ${c}` : x; }).join(', '); });
+  for (const [a, b, , end] of m.downs[i]) { out.push({ t: a, end: a, k: '기절' }); if (end === '부활') out.push({ t: b, end: b, k: '부활' }); }
+  for (const k of m.kills) if (k[3] === i) out.push({ t: k[0], end: k[0], k: '사망' });
+  return out.sort((a, b) => a.t - b.t || !!a.k - !!b.k).map(({ heal, ...o }) => (o.k ? o : { ...o, n: Math.round(o.n) || Math.sign(o.n) }));
+}
+// 배그 기록에는 보는 방향이 없다. t 직전 5초 안에 총으로 맞힌 상대가 있으면 그쪽을 앞으로 본다. 없으면 null
+// 기준은 50매치의 총 명중으로 쟀다: 5초 안에 맞힌 상대 쪽은 95%쯤이 실제로 겨눈 쪽과 45도 안. 움직인 쪽은 절반쯤만 맞아 쓰지 않는다(영서 지시)
+function facing(m, i, t) {
+  const rad = (a, b) => Math.atan2(b.x - a.x, a.y - b.y), hits = realDamage(m).filter((d) => d[1] === i && d[0] <= t && t - d[0] <= 50 && m.strings[d[4]] === 'Damage_Gun');
+  for (const d of hits.reverse()) { const a = m.pos(i, d[0]), v = m.pos(d[2], d[0]); if (a && v && hyp(a, v) >= 5) return rad(a, v); }
+  return null;
+}
+const SIDES = ['앞', '앞 오른쪽', '오른쪽', '뒤 오른쪽', '뒤', '뒤 왼쪽', '왼쪽', '앞 왼쪽'];
+// 맞은 방향 여덟(시계 방향)마다 받은 피해. 북부터, own이면 그 사람의 앞부터이고, 앞을 모르는 피해는 lost. 5m 안에서 맞은 것은 방향이 없어 close로 따로
+export function bearings(m, i, own = false) {
+  const dirs = (own ? SIDES : DIRS).map((name) => ({ name, n: 0 })); let close = 0, lost = 0;
+  for (const d of realDamage(m)) {
+    if (d[2] !== i) continue; const a = m.pos(d[1], d[0]), v = m.pos(i, d[0]), n = d[3] / 10; if (!a || !v) continue; if (hyp(a, v) < 5) { close += n; continue; }
+    const front = own ? facing(m, i, d[0]) : 0; if (front === null) lost += n; else dirs[(Math.round((Math.atan2(a.x - v.x, v.y - a.y) - front) / (Math.PI / 4)) + 16) % 8].n += n;
+  }
+  return { dirs, close, lost };
+}
+// 중계: 때마다 가장 활발한 교전 [시작, 끝, 팀, 팀, 싸우는 사람들]. 5초 전부터 10초 뒤까지 주고받은 피해에 기절과 킬은 50씩 더해 견준다
+// 한번 비추면 8초는 머물고, 그 뒤에도 1.5배 넘게 활발한 곳이 있을 때만 옮긴다
+export function* airing(m) {
+  const ev = [...realDamage(m).map((d) => [d[0], d[1], d[2], d[3] / 10]), ...m.knocks.filter((k) => m.foe(k[1], k[2])).map((k) => [k[0], k[1], k[2], 50]), ...m.kills.filter((k) => m.foe(k[1], k[3])).map((k) => [k[0], k[1], k[3], 50])].sort((a, b) => a[0] - b[0]), out = [];
+  let now = null, lo = 0; const end = (t) => { if (now) out.push([now.t, t, ...now.key.split(':').map(Number), [...now.who]]); now = null; };
+  for (let t = 0; t <= m.end; t += 20) {
+    yield; while (lo < ev.length && ev[lo][0] < t - 50) lo++; const by = new Map();
+    for (let k = lo; k < ev.length && ev[k][0] <= t + 100; k++) { const [, a, v, n] = ev[k], key = [m.team[a], m.team[v]].sort((x, y) => x - y).join(':'), o = by.get(key) ?? { key, n: 0, who: new Set() }; o.n += n; o.who.add(a).add(v); by.set(key, o); }
+    const best = [...by.values()].sort((a, b) => b.n - a.n)[0], cur = now && by.get(now.key);
+    if (now && cur) for (const i of cur.who) now.who.add(i);
+    if (!best) { end(t); continue; } if (now && cur && (best.key === now.key || t - now.t < 80 || best.n < cur.n * 1.5)) continue;
+    end(t); now = { t, key: best.key, who: new Set(best.who) };
+  }
+  end(m.end); return out;
+}
+// 교전 앞뒤의 물자. 끝난 뒤 1분까지(다음 교전이 먼저면 그때까지) 바뀐 것만. 총은 빼고 그동안 쓴 탄(spent)을 준다 { who, spent, rows: [{ id, name, n: [앞, 뒤] 또는 null(그새 사망) }] }
+export function stock(m, f, next = Infinity) {
+  const end = Math.min(f.t1 + 600, next - 1, m.end), who = m.teams.find((x) => x.id === f.team).members.filter((i) => m.alive(i, f.t0 - 1)), rows = new Map();
+  who.forEach((i, c) => {
+    const read = (t) => { const l = loadout(m, i, t); return [...l.guns.flatMap((g) => g.parts.map((p) => ({ ...p, n: 1 }))), ...l.gear.map((g) => ({ ...g, n: 1 })), ...l.heal, ...l.nade]; };
+    for (const [k, l] of [[0, read(f.t0 - 1)], [1, m.alive(i, end) ? read(end) : []]]) for (const x of l) { if (!rows.has(x.id)) rows.set(x.id, { id: x.id, name: x.name, n: who.map(() => [0, 0]) }); rows.get(x.id).n[c][k] += x.n; }
+  });
+  const dead = who.map((i) => !m.alive(i, end)); for (const r of rows.values()) r.n = r.n.map((v, c) => (dead[c] ? null : [v[0], v[1]]));
+  const hp = who.map((i, c) => [f.t0 - 1, end].map((t, k) => (k && dead[c] ? '사망' : m.down(i, t) ? '기절' : Math.max(0, m.pos(i, t)?.hp ?? 0))));
+  return { who, end, hp, spent: ammo(m, who, f.t0 - 1, end), rows: [...rows.values()].filter((r) => r.n.some((v) => v && v[0] !== v[1])) };
+}

@@ -1,12 +1,15 @@
 // 무기 티어: 경쟁전 스쿼드에서 총마다의 바로잡은 우승 확률(learn/guns.py가 잰 guns.js)과 교전 승률(learn/duels.py가 잰 duels.js), 그리고 내 기록. 화면 조각은 meta.js가 넘겨준다
+import ITEMS from './items.js';
+import { live } from './names.js';
 import DATA from './guns.js';
 import DUELS from './duels.js';
 import { unpack } from './mortar.js';
 import { loadout } from './review.js';
 import { label } from './pack.js';
+import { who as veiled } from './veil.js';
 
 const LEAST = 200, MINE = 20; // 이보다 적은 팀(교전)은 순위를, 이보다 적은 내 매치(교전)는 승률을 매기지 않는다
-const OFFICIAL = { Item_Weapon_BerylM762_C: '베릴 M762', Item_Weapon_Groza_C: '그로자', Item_Weapon_Mk47Mutant_C: 'Mk47 Mutant', Item_Weapon_UMP_C: 'UMP45', Item_Weapon_DP12_C: 'DBS' }; // 앱이 줄여 쓰거나 이름이 없는 총
+const OFFICIAL = Object.fromEntries(ITEMS.guns.filter((g) => g.full).map((g) => [`Item_Weapon_${g.id}_C`, g.full])), GONE = new Set(ITEMS.guns.filter((g) => !live(g)).map((g) => `Item_Weapon_${g.id}_C`)); // 앱이 줄여 쓰는 총의 온전한 이름, 게임에서 빠진 총
 export const nameOf = (id) => OFFICIAL[id] ?? label(id);
 // 티어의 아래 끝(로그 승산 × 1000). 오차만큼 0 쪽으로 당긴 값으로 나눠, 확실하지 않은 총은 B에 남는다. 교전은 두 사람만의 승부라 차이가 크다(120은 53%)
 const TIERS = 'SABCD', CUTS = [30, 10, -10, -30], DUEL_CUTS = [120, 40, -40, -120];
@@ -15,7 +18,7 @@ export const tierOf = ([, e, sd], cuts = CUTS) => { const v = Math.sign(e) * Mat
 export const fair = (p, e) => { const o = p / (1 - p) * Math.exp(e / 1000); return o / (1 + o); };
 // 맵(0 전체)과 단계(0 전체, 교전은 장면)의 총들 { ranked: 순위를 매긴 것, few: 표본이 적은 것 }, 좋은 순
 export function table(map, stage, d = DATA) {
-  const base = d.win?.[map][stage] ?? .5, all = d.guns.map((g) => { const c = g.cells[map][stage], win = fair(base, c[1]); return { id: g.id, drop: g.drop ?? DROPS.has(g.id), n: c[0], use: c[3] / 1000, tier: tierOf(c, d.win ? CUTS : DUEL_CUTS), win, up: win - base, move: (c[4] ?? 0) / 1000 }; }); // move: 전주보다 오르내린 정도(learn/tiers.py가 붙인다)
+  const base = d.win?.[map][stage] ?? .5, all = d.guns.filter((g) => !GONE.has(g.id)).map((g) => { const c = g.cells[map][stage], win = fair(base, c[1]); return { id: g.id, drop: g.drop ?? DROPS.has(g.id), n: c[0], use: c[3] / 1000, tier: tierOf(c, d.win ? CUTS : DUEL_CUTS), win, up: win - base, move: (c[4] ?? 0) / 1000 }; }); // move: 전주보다 오르내린 정도(learn/tiers.py가 붙인다)
   return { ranked: all.filter((g) => g.n >= LEAST).sort((a, b) => b.up - a.up), few: all.filter((g) => g.n > 0 && g.n < LEAST).sort((a, b) => b.n - a.n) };
 }
 // 한 판에서 내가 자기장이 움직일 때마다 들고 있던 총 { map, won, at: [[단계 번호, [총]]] }. learn/guns.py의 rows와 같은 순간
@@ -78,7 +81,7 @@ export default async function tier(root, { h, seg, icon, mapName, find, front, s
   const own = (list, my) => {
     const { unit, own: per } = VIEWS[view], l0 = games?.filter((g) => (!map || g.map === DATA.maps[map - 1]) && g.at.some(([s]) => !stage || s === stage)) ?? [];
     const l = [...my].filter(([id]) => list.some((g) => g.id === id)).sort((a, b) => b[1].use - a[1].use).slice(0, 5).map(([id, x]) => ({ ...x, g: list.find((g) => g.id === id) })), top = Math.max(...l.flatMap((x) => [x.use, x.g.use]), 1e-9);
-    const pick = h('select', { 'aria-label': '누구의 기록', onchange: (e) => { who = e.target.value; read(); } }, names.map((n) => h('option', { value: n, selected: n === who }, n)));
+    const pick = h('select', { 'aria-label': '누구의 기록', onchange: (e) => { who = names[e.target.value]; read(); } }, names.map((n, i) => h('option', { value: i, selected: n === who }, veiled(n))));
     if (!l.length) return card('내 총 사용률', names.length > 1 && pick, h('p.none', { role: 'status' }, note || (games?.length ? '여기에 맞는 내 기록 없음' : '받아 둔 경쟁전 스쿼드 매치 없음')));
     return card('내 총 사용률', [h('small', {}, `${l0.length}매치`), names.length > 1 && pick], h('.meters.owned', {}, l.map(({ g, use }) => h('.metline', {}, h('span', {}, badge(g.n >= LEAST && g.tier), nameOf(g.id)), h('div', {}, bar('나', use, top, ''), bar('전체', g.use, top, '.base'))))),
       h('.sheet', {}, h('table', {}, h('tr', {}, ['총', `내 ${VIEWS[view].title}`, '전체'].map((x) => h('th', {}, x))), l.map(({ g, n, wins }) => h('tr', {}, h('td', {}, thing(g.id)), h('td', {}, n >= MINE ? h('span.ours', {}, pct(wins / n)) : h('span.dim', {}, '표본 적음'), h('small', {}, `${wins}/${n}${per}`)), h('td', {}, g.n >= LEAST ? pct(g.win) : '-', h('small', {}, `${num(g.n)}${unit}`)))))));

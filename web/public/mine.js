@@ -1,5 +1,5 @@
 // 내 경쟁전 매치를 통계와 견준다. 계산은 모두 이 PC에서, 한 판에 한 번만 한다(kept.js의 digest)
-import { MAPS } from './review.js';
+import { MAPS, ROUNDS } from './review.js';
 
 // 이 사람의 스쿼드(TPP) 경쟁전을 판마다 make(Match, 번호)로 줄인 값. kind와 v는 digest와 같다. 반환: { list } 또는 { failed: 까닭 }
 export async function mine(find, name, kind, v, make, { signal, step, front }) {
@@ -9,9 +9,9 @@ export async function mine(find, name, kind, v, make, { signal, step, front }) {
 }
 
 // 고티어 플레이와 같은 뜻으로 한 판을 센다. 세는 법은 learn/play.py의 one과 같아야 한다(확인: web/test/mine.test.js)
-export const COUNT = 2; // 세는 법을 바꾸면 올린다
+export const COUNT = 3; // 세는 법을 바꾸면 올린다
 const BAG = { Item_Heal_Bandage_C: 'bandage', Item_Heal_FirstAid_C: 'firstaid', Item_Heal_MedKit_C: 'medkit', Item_Boost_EnergyDrink_C: 'drink', Item_Boost_PainKiller_C: 'pill', Item_Boost_AdrenalineSyringe_C: 'syringe', Item_Weapon_SmokeBomb_C: 'smoke', Item_Weapon_Grenade_C: 'frag', Item_Weapon_Molotov_C: 'molotov', Item_Weapon_FlashBang_C: 'flash', Item_Weapon_BluezoneGrenade_C: 'bluezone' };
-const LOAD = Object.fromEntries(Object.entries({ '556mm': 'AUG FAMASG2 G36C HK416 K2 M16A4 M249 Mini14 Mk12 QBU88 QBZ95 SCAR-L', '762mm': 'ACE32 AK47 BerylM762 DP28 Dragunov FNFal Groza Kar98k M24 MG3 Mk14 Mk47Mutant Mosin RPD SKS', '9mm': 'BizonPP19 G18 JS9 M9 MP5K MP9 Thompson UMP UZI VSS Vector vz61Skorpion', '12Guage': 'Berreta686 DP12 OriginS12 Saiga12 Sawnoff Winchester', '300Magnum': 'AWM', '57mm': 'P90' }).flatMap(([k, l]) => l.split(' ').map((g) => [`Item_Weapon_${g}_C`, k]))); // 탄마다 쏘는 총
+const LOAD = Object.fromEntries(Object.entries(ROUNDS).flatMap(([k, [, l]]) => l.split(' ').map((g) => [`Item_Weapon_${g}_C`, k]))); // 탄마다 쏘는 총
 const CELL = 408, cell = (p) => { const k = (v) => Math.min(CELL - 1, Math.max(0, Math.floor(v / 20))); return k(p.y) * CELL + k(p.x); }, far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const FIELDS = ['Baltic_Main', 'Desert_Main', 'Neon_Main', 'Tiger_Main'];
 

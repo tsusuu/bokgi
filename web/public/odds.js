@@ -2,7 +2,7 @@
 // 근거: 8km 맵(에란겔·미라마·태이고·론도) 스쿼드 경쟁전·일반전 248판의 팀 자리 14,968개 (2026-12-22, 다시 맞추는 법은 scripts/odds/README.md)
 import MODEL from './win.js';
 import { field } from './fast.js';
-export const GAMES = 248, CELLS = 400;
+export const GAMES = 248, WINS = MODEL.games.toLocaleString('ko-KR'), CELLS = 400;
 export const RADII = [1921, 1056, 634, 380, 247, 161, 104, 68]; // 페이즈마다 흰 원 반지름(m). 네 맵과 두 모드가 모두 같다
 // 생존(다음 원이 다 줄 때까지 한 명이라도 남음)의 로짓: 페이즈, 남은 인원(1~4명), 다음 원까지 거리(다음 원 반지름의 배수, 1.3까지)의 기울기
 const BASE = [2.85, 2.91, 2.2, 2.08, 1.85, 1.99, 1.83], MEN = [-2.01, -1.41, -.74, 0], FAR = [0, -.16, -.52, -1.37, -1.12, -1.45, -1.36], DEEP = -.68; // DEEP: 3페이즈부터 다음 원 안쪽 깊이
@@ -230,4 +230,13 @@ export function* outlook(m, team, land) {
     const t = m.circles[i + 1]?.t; if (!t || Math.abs(c.r - RADII[i]) > 3) return []; const o = rivals(m, t, land), me = o?.teams.find((x) => x.id === team);
     return me ? [{ n: c.n, t, win: me.win, teams: o.teams.length, ...chance([me.x, me.y], c.n, me.l.length, nexts(c, c.n, { wet: land?.wet, ranked: m.type === 'competitive' })) }] : [];
   }
+}
+
+// 승률 급락: 20초 사이에 승리 확률이 가장 많이 떨어진 순간 n개(서로 1분 넘게 떨어짐) [{ t, from, to }], 시간순. 5초마다 잰다
+export function* plunges(m, team, land, n = 3) {
+  if (!fair(m)) return []; const l = [], out = [];
+  for (let t = m.circles[0].t; t <= m.end; t += 50) { yield; const o = rivals(m, t, land); if (!o) continue; const me = o.teams.find((x) => x.id === team); l.push([t, me?.win ?? 0]); if (!me) break; }
+  const falls = l.map(([t, from], i) => ({ t, from, to: Math.min(...l.slice(i, i + 5).map((x) => x[1])) })).filter((x) => x.from - x.to >= .02).sort((a, b) => b.from - b.to - (a.from - a.to));
+  for (const x of falls) if (out.length < n && out.every((o) => Math.abs(o.t - x.t) > 600)) out.push(x);
+  return out.sort((a, b) => a.t - b.t);
 }

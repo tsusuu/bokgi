@@ -9,6 +9,8 @@ export const MAKES = {
   peek: async () => (await import('./stats.js')).peek,
   habit: async () => (await import('./stats.js')).habit,
   why: async () => { const { whyOf } = await import('./deaths.js'); return (m, i, account) => whyOf(m, account); },
+  rings: async () => (await import('./duo.js')).rings,
+  sense: async () => { const { relief, sense } = await import('./sense.js'); let at; return async (m, i) => run(sense(m, m.team[i], ...at ??= await relief(m.map))); },
   held: async () => (await import('./tier.js')).carried,
   duel: async () => { const { fought } = await import('./tier.js'), { unpack: grid } = await import('./mortar.js'), kinds = new Uint8Array(await grid('maps/kinds.webp')); return (m, i) => fought(m, i, kinds); },
   play: async () => { const { count } = await import('./mine.js'), land = await lands(); return (m, i) => count(m, i, land[m.map]); },
@@ -18,7 +20,7 @@ if (globalThis.WorkerGlobalScope) {
   onmessage = async ({ data: { kind, id, account } }) => {
     try {
       make ??= MAKES[kind](); const f = await make, p = await unpack(id), i = p?.players.findIndex((x) => x.a === account) ?? -1; if (i < 0) return postMessage({});
-      const m = new Match(); run(m.read(p)); postMessage({ of: f(m, i, account) });
+      const m = new Match(); run(m.read(p)); postMessage({ of: await f(m, i, account) });
     } catch (e) { postMessage({ error: String(e?.stack ?? e) }); }
   };
 }

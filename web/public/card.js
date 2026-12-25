@@ -1,14 +1,15 @@
 // 매치 하나를 그림 한 장으로: 순위, 팀 킬·딜량, 팀원별 기록. 버튼을 눌렀을 때만 그린다. 배그 로고와 지도 그림은 넣지 않는다
 import { info } from './pack.js';
 import { NAME } from './names.js';
+import { faces, on } from './veil.js';
 
 const W = 1000, PAD = 48, ROW = 58, TOP = 356, C = { field: '#1b292d', line: '#3d545a', ink: '#edf2ee', dim: '#a3b7b5', ours: '#ffd23f' };
 const text = (px, w = 500) => `${w} ${px}px "UI Sans", "Pretendard Variable", "IBM Plex Sans KR", system-ui, sans-serif`, num = (px) => `700 ${px}px "Barlow Condensed", "UI Sans", "Pretendard Variable", sans-serif`;
 
 // m: 상세 전적(pack이나 Match), team: 그릴 팀
 export function summary(m, team) {
-  const l = m.players.filter((p) => p.t === team), { rank, teams, kills, dmg } = info(m, l.map((p) => p.a));
-  return { rank, teams, kills, dmg, members: l.map((p) => ({ name: p.n, kills: p.k, assists: p.as, dmg: p.dm })).sort((a, b) => b.kills - a.kills || b.dmg - a.dmg) };
+  const l = m.players.filter((p) => p.t === team), { rank, teams, kills, dmg } = info(m, l.map((p) => p.a)); let names;
+  return { rank, teams, kills, dmg, members: l.map((p) => ({ name: on() ? (names ??= faces(m.players))[m.players.indexOf(p)] : p.n, kills: p.k, assists: p.as, dmg: p.dm })).sort((a, b) => b.kills - a.kills || b.dmg - a.dmg) };
 }
 
 // title: 맵, kind: 매치 종류, when: 날짜. 돌려주는 것은 PNG

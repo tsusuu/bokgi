@@ -1,5 +1,6 @@
 // 목표 BP: 지금 BP에서 목표까지 걸리는 날과 판 수. 배그 API는 보유 BP를, 크래프톤은 배점을 알려 주지 않는다(킬·딜량·순위·플레이 시간으로 정한다고만 함).
 // 그래서 판마다 그 네 가지로 어림하고(guess), 지금 BP를 다시 적을 때마다 실제로 번 양에 맞춰 배율을 고친다(learn)
+import { who } from './veil.js';
 export const WEEKLY = 23_000; // 주간 보급으로 받는 최대 BP(pubg.com 36.1 업데이트, 2025-06-10). 그 뒤 바뀌었다는 공지는 2026-12-23까지 못 찾음
 const DAY = 86_400_000, SAME = 10 * 60_000, KEEP = 30, LAST = 5, MAX = 99_999_999;
 export const SPAN = 14; // 배그가 매치 목록을 주는 날
@@ -67,11 +68,11 @@ export function screen(at, { h, svg, seg, find, trouble }) {
     const end = new Date(Date.now() + x.days * DAY); say(`약 ${num(x.days)}일`, `${num(x.games)}판`, x.days < 3650 ? `${end.getFullYear() === new Date().getFullYear() ? '' : `${end.getFullYear()}/`}${end.getMonth() + 1}/${end.getDate()}` : '');
   }
   async function load() {
-    from.textContent = `${name} 매치 불러오는 중`;
+    from.textContent = `${who(name)} 매치 불러오는 중`;
     const r = got?.name === name && Date.now() - got.at < SAME ? got.r : await find.myGames(name, () => !gone).catch((e) => (console.error(e), { failed: 0 })); if (gone || r.stopped) return;
-    if (!r.played) return from.replaceChildren(...(r.wait || r.busy ? ['조회 대기, 1분 뒤 다시 열기'] : r.none ? [`${name} 닉네임을 못 찾음`] : trouble('불러오기 실패', 13, r)));
+    if (!r.played) return from.replaceChildren(...(r.wait || r.busy ? ['조회 대기, 1분 뒤 다시 열기'] : r.none ? [`${who(name)} 닉네임을 못 찾음`] : trouble('불러오기 실패', 13, r)));
     if (got?.r !== r) got = { name, at: Date.now(), r };
-    from.textContent = name; all = r.played.toSorted((a, b) => b.at - a.at); keep({ log: count(o.log, all, Date.now()) });
+    from.textContent = who(name); all = r.played.toSorted((a, b) => b.at - a.at); keep({ log: count(o.log, all, Date.now()) });
   }
   at.append(h('.bp', {}, line('지금', now.el), line('목표', aim.el), line('하루', day.el, days), line('판당', per, how), bars, from, h('.odds', {}, h('span', {}, '보급'), seg('주간 보급', [[0, '안 받음'], [1, `주 ${num(WEEKLY)}`]], Number(o.weekly), (v) => keep({ weekly: !!v }))), out));
   draw(); if (name) load();

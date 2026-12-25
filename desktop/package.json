@@ -1,7 +1,7 @@
 {
   "name": "bokgi",
   "productName": "Bokgi",
-  "version": "1.3.13",
+  "version": "1.3.14",
   "description": "배그 전적 검색과 상세 전적 보기",
   "author": "Devsworker",
   "private": true,
@@ -18,7 +18,17 @@
     "files": [
       "main.cjs",
       "preload.cjs",
-      "file.cjs"
+      "file.cjs",
+      "game.cjs",
+      "notice.cjs",
+      "status.cjs",
+      "check.cjs",
+      "film.cjs",
+      "log.cjs",
+      "obs.cjs",
+      "record.cjs",
+      "display.cjs",
+      "icon.png"
     ],
     "extraResources": [
       {
@@ -73,6 +83,12 @@
       ]
     },
     "win": {
+      "extraResources": [
+        {
+          "from": "display.ps1",
+          "to": "display.ps1"
+        }
+      ],
       "icon": "icon.ico",
       "target": {
         "target": "nsis",
@@ -91,7 +107,7 @@
     "publish": {
       "provider": "github",
       "owner": "tsusuu",
-      "repo": "bokgi"
+      "repo": "pluno"
     }
   },
   "devDependencies": {

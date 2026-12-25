@@ -1,6 +1,7 @@
 import { COUNT, FIELDS, count, mine, pool, terrain } from './mine.js';
 import { unpack } from './mortar.js';
 import data from './plays.js';
+import { who as veiled } from './veil.js';
 
 // 고티어 플레이: 낙하, 파밍, 자리, 양각을 티어 상위 사람과 그 밖의 경쟁전 사람으로 견준다. 수는 learn/play.py가 세어 둔 것(plays.js)이고, 이 화면은 나누기만 한다. 나와 견줄 때는 내 매치를 이 PC에서 같은 방법으로 센다(mine.js)
 const PICS = { Baltic_Main: 'Erangel_8160', Desert_Main: 'Miramar_Main', Neon_Main: 'Rondo_Main', Tiger_Main: 'Taego_Main' };
@@ -62,7 +63,7 @@ export default async function play(root, { h, seg, mapName, signal, find, front 
     const rings = a.rings.filter((r) => r.teams >= (me ? 3 : 20)), foe = (r) => b?.rings[r.n - 1];
     const line = (title, f, text, full = 1) => h('div', {}, h('h3', {}, title), h('.phases', {}, rings.map((r) => h('div', {}, h('b', {}, text(f(r))), h('span', {}, h('i', { 'aria-hidden': 'true', style: `--v:${Math.min(1, (f(r) ?? 0) / full) * 100}%` }), b && h('i.base', { 'aria-hidden': 'true', style: `--v:${Math.min(1, (f(foe(r)) ?? 0) / full) * 100}%` })), h('small', {}, r.n), b && h('small.dim', {}, text(f(foe(r))))))));
     const wide = Math.max(...rings.flatMap((r) => [r.wide ?? 0, foe(r)?.wide ?? 0]), 1);
-    root.replaceChildren(h('.playpage', {}, h('.pick', {}, seg('맵', [['', '전체'], ...Object.keys(PICS).map((m) => [m, mapName(m)])], map, (v) => { map = v; draw(); }), name && seg('비교', [[false, both ? '고티어' : '경쟁전'], [true, both ? '나와 고티어' : '나와 경쟁전']], versus, (v) => { versus = v; if (v && !own) { draw(); read(); } else { said = ''; draw(); } }), versus && people.length > 1 && h('select', { 'aria-label': '누구의 기록', onchange: (e) => { name = e.target.value; own = null; draw(); read(); } }, people.map((n) => h('option', { value: n, selected: n === name }, n))), h('.told', { role: 'status' }, said || (me ? `내 스쿼드 경쟁전 ${me.games}매치` : both ? `고티어 ${top.men.toLocaleString('ko-KR')}건 · 그 외 경쟁전 ${rest.men.toLocaleString('ko-KR')}건 · ${data.at}` : `스쿼드 경쟁전 ${data.games.toLocaleString('ko-KR')}판 · ${data.at}`))),
+    root.replaceChildren(h('.playpage', {}, h('.pick', {}, seg('맵', [['', '전체'], ...Object.keys(PICS).map((m) => [m, mapName(m)])], map, (v) => { map = v; draw(); }), name && seg('비교', [[false, both ? '고티어' : '경쟁전'], [true, both ? '나와 고티어' : '나와 경쟁전']], versus, (v) => { versus = v; if (v && !own) { draw(); read(); } else { said = ''; draw(); } }), versus && people.length > 1 && h('select', { 'aria-label': '누구의 기록', onchange: (e) => { name = people[e.target.value]; own = null; draw(); read(); } }, people.map((n, i) => h('option', { value: i, selected: n === name }, veiled(n)))), h('.told', { role: 'status' }, said || (me ? `내 스쿼드 경쟁전 ${me.games}매치` : both ? `고티어 ${top.men.toLocaleString('ko-KR')}건 · 그 외 경쟁전 ${rest.men.toLocaleString('ko-KR')}건 · ${data.at}` : `스쿼드 경쟁전 ${data.games.toLocaleString('ko-KR')}판 · ${data.at}`))),
       h('.statgrid', {},
         h('section.statbox.wide', {}, h('h2', {}, '첫 낙하 지점', h('small', {}, names[0])), h(`.drops${map ? '.one' : ''}`, {}, (map ? [map] : Object.keys(PICS)).map(heat))),
         card('낙하 지역', null, bars(KINDS.map(([k, label]) => [label, (s) => s.kinds[k].part]), pct, 1)),

@@ -22,14 +22,15 @@ if (globalThis.WorkerGlobalScope) {
     for (const p of l) p.img = p.img.transferToImageBitmap(); postMessage(a, l.map((p) => p.img));
   };
 }
-// 화면 쪽. ready: 높이 지도가 와서 다시 물을 때. tell: 자료 주기, ask: 묻기(하나씩 하고, 밀리면 마지막 것만 한다), end: 끝내기
+// 화면 쪽. ready: 높이 지도가 와서 다시 물을 때. tell: 자료 주기, land: 자리 점수(한 번만 보낸다), ask: 묻기(하나씩 하고, 밀리면 마지막 것만 한다), end: 끝내기
 export function thinker(ready) {
-  let w = new Worker('heat.js', { type: 'module' }), here = null, busy = null, next = null, gone = false; const told = [];
+  let w = new Worker('heat.js', { type: 'module' }), here = null, busy = null, next = null, gone = false, landed = false; const told = [];
   const done = (a) => {
     if (gone || !a) return; if (a.set) return a.error ? console.error(a.error) : ready();
     const { then } = busy; busy = next; next = null; if (busy) post(busy.q); if (a.error) console.error(a.error); else then(a);
   };
   const post = (q) => { if (w) w.postMessage(q); else here(q).then(done); };
   w.onmessage = ({ data }) => done(data); w.onerror = () => { w.terminate(); w = null; here = answers(solver()); for (const q of [...told, ...(busy ? [busy.q] : [])]) post(q); }; // Worker를 못 띄우면 화면에서 한다
-  return { tell(q) { told.push(q); post(q); }, ask(q, then) { if (busy) next = { q, then }; else { busy = { q, then }; post(q); } }, end() { gone = true; w?.terminate(); } };
+  const tell = (q) => { told.push(q); post(q); };
+  return { tell, land(buffer) { if (!landed) { landed = true; tell({ land: buffer }); } }, ask(q, then) { if (busy) next = { q, then }; else { busy = { q, then }; post(q); } }, end() { gone = true; w?.terminate(); } };
 }

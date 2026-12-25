@@ -22,8 +22,16 @@ export function forecast(model, s, games, n) {
   let r = 1; const pick = (l) => l[(r = (r * 48271) % 2147483647) % l.length], pool = games.map((g) => ({ ...g, e: g.delta == null ? 0 : g.delta - model.at(g.s, g.rank, g.kills, g.assists) }));
   return Array.from({ length: 400 }, () => { const l = pool.map(() => pick(pool)); let x = s; for (let i = 0; i < n; i++) { const g = pick(l); x = Math.max(0, x + model.at(x, g.rank, g.kills, g.assists) + g.e); } return x; }).sort((a, b) => a - b);
 }
-// 예상 결과를 정규분포로 볼 때의 가운데와 표준편차
-export function bell(l) { const mid = l.reduce((a, x) => a + x, 0) / l.length; return { mid, sd: Math.max(5, Math.sqrt(l.reduce((a, x) => a + (x - mid) ** 2, 0) / l.length)) }; }
+// 예상 결과(forecast)의 분포. 판이 적으면 평균과 퍼짐을 덜 믿을 수 있어 t 분포로 넓힌다. 퍼짐에는 모든 기록의 퍼짐을 PRIOR판 몫으로 섞는다(5판에 큰 등락이 없었을 수 있어서). PRIOR는 기록 절반으로 만든 가상의 사람들에게 80%·95%가 맞게 정하고 나머지 절반으로 확인했다
+// 답: { mid, sd, y(z): 곡선의 높이(0~1), over(점수): 그 점수 이상일 확률, p80·p95: 가운데에서 구간 끝까지의 점수 }
+const PRIOR = 0.5;
+export function bell(l, model, s, games) {
+  const h = games.length, df = h - 1 + PRIOR, avg = (v) => v.reduce((a, x) => a + x, 0) / v.length, off = (v) => { const m = avg(v); return v.reduce((a, x) => a + (x - m) ** 2, 0); }, real = (g) => model.at(s, g.rank, g.kills, g.assists) + (g.delta == null ? 0 : g.delta - model.at(g.s, g.rank, g.kills, g.assists));
+  const mid = avg(l), all = off(model.rows.map(real)) / Math.max(1, model.rows.length - 1), sd = Math.max(5, Math.sqrt(off(l) / l.length)) * Math.sqrt(h / df * (1 + PRIOR * all / Math.max(h, off(games.map(real))))), y = (z) => (1 + z * z / df) ** (-(df + 1) / 2);
+  const D = 0.01, half = [0]; for (let z = D / 2; z < 60; z += D) half.push(half.at(-1) + y(z) * D); // 가운데에서 z까지의 넓이
+  const q = (p) => half.findIndex((a) => a >= half.at(-1) * p) * D * sd;
+  return { mid, sd, y, over: (x) => { const z = (x - mid) / sd, a = half[Math.min(half.length - 1, Math.round(Math.abs(z) / D))] / half.at(-1) / 2; return z > 0 ? 0.5 - a : 0.5 + a; }, p80: q(0.8), p95: q(0.95) };
+}
 // 최근 판에서 이것만 나았다면 판당 몇 점이 더 올랐나 [{ key, n: 해당하는 판, gain }], 큰 것부터
 const FIXES = { exit: [(g) => g.rank > 10, { rank: 10 }], place: [(g) => g.rank > 4 && g.rank <= 10, { rank: 4 }], kill: [(g) => !g.kills, { kills: 1 }], assist: [(g) => !g.assists, { assists: 1 }] };
 export function levers(model, s, games) {
@@ -100,8 +108,22 @@ export function lastDay({ rows, points }) {
   return day.length ? { at: l[0].at, day, before: l.filter((g) => !day.includes(g) && kinds.includes(g.info.type)), rp: rp.length ? rp.reduce((n, p) => n + p.delta, 0) : null } : null;
 }
 
-// 티어 추이의 점 [{ at, rp, id? }], 오래된 것부터. log: 앱이 물을 때마다 쌓은 점수, points: 봇이 판마다 잰 점수(id가 있다). 점수가 그대로면 하나로 본다
+// 매치한 날을 하루씩, 오래된 날부터 { at: 그날 0시, n: 매치 수, rp: 점수 합(점수를 모르면 null), sure: 그날 매치를 다 받았나 }. 하루는 목록의 날짜처럼 자정에 바뀐다.
+// list: 새 매치부터 [매치 번호, 때]. 받지 못한 매치는 때가 없어, 앞뒤 매치 사이의 날을 모두 모르는 날로 둔다. more: 아직 뒤가 더 있어 가장 오래된 날이 덜 찼을 수 있다
+export function matchDays(list, points, more, now = Date.now()) {
+  const zero = (t) => new Date(t).setHours(0, 0, 0, 0), days = new Map(), day = (at) => days.get(at) ?? days.set(at, { at, n: 0, rp: null, sure: true }).get(at), by = new Map(points.map((p) => [p.id, p.delta]));
+  let newer = now;
+  list.forEach(([id, t], i) => {
+    if (t) { newer = t; const x = day(zero(t)); x.n++; if (by.has(id)) x.rp = (x.rp ?? 0) + by.get(id); return; }
+    const older = Math.max(list.slice(i).find((x) => x[1])?.[1] ?? newer, now - 14 * 86_400_000); // 배그는 14일치만 주므로 받지 못한 매치는 그보다 오래되지 않았다
+    for (let d = zero(newer); d >= zero(Math.min(older, newer)); d = zero(d - 1)) day(d).sure = false;
+  });
+  const l = [...days.values()].sort((a, b) => a.at - b.at); if (more && l.length) l[0].sure = false;
+  return l;
+}
+
+// 티어 추이의 점 [{ at, rp, id?, delta? }], 오래된 것부터. log: 앱이 물을 때마다 쌓은 점수, points: 봇이 판마다 잰 점수(id와 등락이 있다. 15일이 지난 날의 등락은 PC에 쌓은 이것으로 안다). 점수가 그대로면 하나로 본다
 export function trend(log, points, mode) {
-  const all = new Map(log.map((p) => [p.at, p])); for (const { id, at, rp, mode: m } of points) if (m === mode) all.set(at, { at, rp, id });
+  const all = new Map(log.map((p) => [p.at, p])); for (const { id, at, rp, delta, mode: m } of points) if (m === mode) all.set(at, { at, rp, id, delta });
   return [...all.values()].sort((a, b) => a.at - b.at).filter((p, i, l) => p.id || p.rp !== l[i - 1]?.rp);
 }
